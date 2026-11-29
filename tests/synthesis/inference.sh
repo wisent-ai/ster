@@ -22,6 +22,7 @@
 # Usage: tests/synthesis/inference.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -30,6 +31,8 @@ mkdir -p "$ROOT/home" "$ROOT/empty"
 REPORT="$ROOT/report.txt"
 OUT="$ROOT/set.json"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 unset STADO_BIN STADO_BIN_DIR
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
@@ -63,7 +66,7 @@ SYNTH="pairs synthesize --generator brama --trait calm --count 1 --retry-multipl
 a_blank_route_is_refused() {
   # shellcheck disable=SC2086
   run 2 $SYNTH --generator-model " "
-  said "Error: choosing the route Ster asks Stado's inference alternatives for: the route is blank; observed: --generator-model \" \"; fix: name a Brama alias"
+  said "Error: choosing the route $OWN_NAME asks Stado's inference alternatives for: the route is blank; observed: --generator-model \" \"; fix: name a Brama alias"
   run 2 decisions synthesize --schema "$ROOT/no-such-schema.json" --generator-model "" --per-option 1 \
     --retry-multiplier 2 --temperature 0.7 --max-tokens 16 --output "$OUT"
   said "the route is blank; observed: --generator-model \"\";"
@@ -94,7 +97,7 @@ closed() {
 
 a_missing_stado_is_refused() {
   synthesize PATH="$ROOT/empty"
-  said "Error: starting \`stado capabilities call inference --consumer ster --json\`: no \`stado\` is at any place Stado says another program finds it (\`stado --help\`)"
+  said "Error: starting \`stado capabilities call inference --consumer $OWN_ID --json\`: no \`stado\` is at any place Stado says another program finds it (\`stado --help\`)"
   said "; observed: STADO_BIN: unset; PATH: $ROOT/empty; $ROOT/home/.stado/bin/stado (from \$HOME/.stado/bin): absent; fix: install Stado with its install-stado.sh"
   said "or set STADO_BIN to the path of \`stado\`"
   # STADO_BIN_DIR, when set, takes the place of $HOME/.stado/bin.
@@ -109,7 +112,7 @@ a_missing_stado_is_refused() {
 a_stado_bin_naming_nothing_is_refused() {
   closed "$ROOT/order/path/stado"
   synthesize STADO_BIN="$ROOT/no-such-stado" PATH="$ROOT/order/path"
-  said "Error: starting \`stado capabilities call inference --consumer ster --json\`: STADO_BIN names $ROOT/no-such-stado, where no file is, and STADO_BIN is the first place Stado says another program finds it"
+  said "Error: starting \`stado capabilities call inference --consumer $OWN_ID --json\`: STADO_BIN names $ROOT/no-such-stado, where no file is, and STADO_BIN is the first place Stado says another program finds it"
   said "; observed: STADO_BIN: $ROOT/no-such-stado (absent); fix: set STADO_BIN to the path of the \`stado\` program"
   synthesize STADO_BIN="$ROOT/empty" PATH="$ROOT/order/path"
   said "observed: STADO_BIN: $ROOT/empty (a directory, "
@@ -123,13 +126,13 @@ stado_is_looked_for_in_stados_order() {
   closed "$ROOT/order/dir/stado"
   closed "$ROOT/home/.stado/bin/stado"
   synthesize STADO_BIN="$ROOT/order/named/stado" PATH="$ROOT/order/path" STADO_BIN_DIR="$ROOT/order/dir"
-  said "the \`stado\` Ster found through STADO_BIN may not be executed by this account; observed: $ROOT/order/named/stado (a file, "
+  said "the \`stado\` $OWN_NAME found through STADO_BIN may not be executed by this account; observed: $ROOT/order/named/stado (a file, "
   synthesize PATH="$ROOT/order/path" STADO_BIN_DIR="$ROOT/order/dir"
-  said "the \`stado\` Ster found through PATH may not be executed by this account; observed: $ROOT/order/path/stado (a file, "
+  said "the \`stado\` $OWN_NAME found through PATH may not be executed by this account; observed: $ROOT/order/path/stado (a file, "
   synthesize PATH="$ROOT/empty" STADO_BIN_DIR="$ROOT/order/dir"
-  said "the \`stado\` Ster found through STADO_BIN_DIR may not be executed by this account; observed: $ROOT/order/dir/stado (a file, "
+  said "the \`stado\` $OWN_NAME found through STADO_BIN_DIR may not be executed by this account; observed: $ROOT/order/dir/stado (a file, "
   synthesize PATH="$ROOT/empty" STADO_BIN_DIR=
-  said "the \`stado\` Ster found through \$HOME/.stado/bin may not be executed by this account; observed: $ROOT/home/.stado/bin/stado (a file, "
+  said "the \`stado\` $OWN_NAME found through \$HOME/.stado/bin may not be executed by this account; observed: $ROOT/home/.stado/bin/stado (a file, "
   rm "$ROOT/home/.stado/bin/stado"
   passed stado_is_looked_for_in_stados_order
 }
@@ -141,7 +144,7 @@ a_stado_whose_interpreter_is_missing_is_refused() {
   printf '#!%s/no-such-interpreter\n' "$ROOT" >"$ROOT/script-path/stado"
   chmod 755 "$ROOT/script-path/stado"  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html
   synthesize PATH="$ROOT/script-path"
-  said "Error: starting \`$ROOT/script-path/stado capabilities call inference --consumer ster --json\`: the system answered that the \`stado\` Ster found through PATH does not exist when Ster started it"
+  said "Error: starting \`$ROOT/script-path/stado capabilities call inference --consumer $OWN_ID --json\`: the system answered that the \`stado\` $OWN_NAME found through PATH does not exist when $OWN_NAME started it"
   said "; observed: $ROOT/script-path/stado (a file, "
   said "its interpreter: #!$ROOT/no-such-interpreter; the system's error kind: NotFound; it answered: "
   passed a_stado_whose_interpreter_is_missing_is_refused
@@ -151,7 +154,7 @@ a_stado_whose_interpreter_is_missing_is_refused() {
 a_stado_this_account_may_not_execute_is_refused() {
   closed "$ROOT/closed-path/stado"
   synthesize PATH="$ROOT/closed-path"
-  said "Error: starting \`$ROOT/closed-path/stado capabilities call inference --consumer ster --json\`: the \`stado\` Ster found through PATH may not be executed by this account"
+  said "Error: starting \`$ROOT/closed-path/stado capabilities call inference --consumer $OWN_ID --json\`: the \`stado\` $OWN_NAME found through PATH may not be executed by this account"
   said "observed: $ROOT/closed-path/stado (a file, "
   said ", mode 644, owner uid $(id -u)); the system's error kind: PermissionDenied; it answered: "
   said "fix: make $ROOT/closed-path/stado executable for this account (\`chmod u+x $ROOT/closed-path/stado\` as its owner), or set STADO_BIN to the path of an executable \`stado\`"

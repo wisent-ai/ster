@@ -1,9 +1,10 @@
 //! Turning a decision request into the token sequences the model reads, and
 //! reading the answer-letter logits back from one pass over them.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use super::{
     Options,
@@ -17,8 +18,97 @@ use crate::{
         decide::{LETTER_OUTSIDE, QUESTION_TOO_LONG},
         refuse,
     },
+    model::SteeringPlan,
+    runtime::{Reach, Steering as Requested, StrengthSpec},
     workflow,
 };
+
+/// One steering artifact a decision run reads the model under, as the
+/// documents it writes record it: added at a strength (one number, or one
+/// per layer), or written out of the residual stream.
+#[derive(Debug, Clone, ToData)]
+pub struct Steered {
+    /// The artifact's path, as the caller named it.
+    pub vector: String,
+    pub trait_name: String,
+    /// The strength every layer it carries is added at; `None` for a
+    /// per-layer strength or an ablated artifact.
+    pub strength: Option<f64>,
+    /// The strength of each layer named, keyed by layer; `None` unless the
+    /// strength was given per layer.
+    pub layer_strengths: Option<BTreeMap<String, f64>>,
+    /// `layers` when the artifact's directions are written out at their
+    /// own layers, `everywhere` when its one direction is written out at
+    /// every layer; `None` for an artifact that is added.
+    pub ablated: Option<String>,
+}
+
+/// The steering artifacts a decision run adds to or writes out of the
+/// residual stream, and the one plan they make: what `ster generate --vector
+/// --strength --ablate` does while sampling, done here at every position of
+/// every question's rows.
+#[derive(Debug, Clone)]
+pub struct Steering {
+    pub plan: SteeringPlan,
+    pub vectors: Vec<Steered>,
+}
+
+impl Steering {
+    /// The steering `requested` makes on `runtime`, each added artifact
+    /// named by the path at its place in `paths` and each ablated one by its
+    /// place in `ablated_paths`; `None` when nothing is added or written
+    /// out. Every artifact passes the checks `ster generate` applies
+    /// (`Runtime::steering_plan_composed`).
+    pub fn new(
+        runtime: &Runtime,
+        paths: &[PathBuf],
+        ablated_paths: &[PathBuf],
+        requested: &Requested,
+    ) -> Result<Option<Self>> {
+        let Some(plan) = runtime.steering_plan_composed(requested)? else {
+            return Ok(None);
+        };
+        let added = paths
+            .iter()
+            .zip(&requested.parts)
+            .map(|(path, (artifact, strength))| {
+                let (strength, layer_strengths) = match strength {
+                    StrengthSpec::Uniform(strength) => (Some(*strength), None),
+                    StrengthSpec::PerLayer(layers) => (
+                        None,
+                        Some(layers.iter().map(|(layer, value)| (layer.to_string(), *value)).collect()),
+                    ),
+                };
+                Steered {
+                    vector: path.display().to_string(),
+                    trait_name: artifact.trait_name.clone(),
+                    strength,
+                    layer_strengths,
+                    ablated: None,
+                }
+            });
+        let ablated = ablated_paths
+            .iter()
+            .zip(&requested.ablations)
+            .map(|(path, (artifact, reach))| Steered {
+                vector: path.display().to_string(),
+                trait_name: artifact.trait_name.clone(),
+                strength: None,
+                layer_strengths: None,
+                ablated: Some(
+                    match reach {
+                        Reach::Layers => "layers",
+                        Reach::Everywhere => "everywhere",
+                    }
+                    .to_owned(),
+                ),
+            });
+        Ok(Some(Self {
+            plan,
+            vectors: added.chain(ablated).collect(),
+        }))
+    }
+}
 
 /// One sequence the model reads: which question, which option order, and the
 /// tokens.
@@ -31,7 +121,8 @@ pub struct Row {
 /// Every rendering of every question in `request`, tokenized, plus the token
 /// ids each answer letter position may be spelled with. This is the one
 /// place a decision prompt is turned into tokens, for reading and for
-/// training alike, so the two cannot drift apart.
+/// training alike, so the two cannot drift apart. The request's images take
+/// their image tokens before every rendering.
 ///
 /// The request is checked first, so a question with more options than there
 /// are letters is refused as `options-too-many` here too, and every question
@@ -54,6 +145,10 @@ pub fn render_rows(
         for order in prompt::orders(texts.len(), permutations) {
             let text = prompt::render(request, question, &texts, &order);
             let ids = runtime.encode_prompt(&text)?;
+            let ids = match request.images.len() {
+                0 => ids,
+                count => runtime.place_images(ids, count)?.0,
+            };
             let context_length = runtime.context_length()?;
             if ids.len() > context_length {
                 return Err(refuse(
@@ -84,10 +179,15 @@ pub fn render_rows(
 /// answer prompt. The shared run is found on the tokens rather than the text,
 /// because a tokenizer may merge across the point where the texts diverge
 /// and a prefix cut by characters could then end mid-token.
+///
+/// `steering`, when given, is added to the residual stream of every one of
+/// those passes, the shared run's and each row's; `None` reads the model as
+/// it is.
 pub(super) fn question_logits(
     runtime: &Runtime,
     request: &Request,
     options: Options,
+    steering: Option<&SteeringPlan>,
 ) -> Result<(Vec<QuestionLogits>, Usage)> {
     let (rows, labels) = render_rows(runtime, request, options.permutations)?;
     // `render_rows` checked the request: at least one question, each shown
@@ -102,7 +202,15 @@ pub(super) fn question_logits(
         rows.len(),
         usage.input_tokens - shared
     ));
-    let distributions = runtime.next_token_logits_after(&first[..shared], &suffixes)?;
+    // Every rendering opens with the same image tokens, so they sit in the
+    // shared run, and only its pass reads the images.
+    let distributions = if request.images.is_empty() {
+        runtime.next_token_logits_after(&first[..shared], &suffixes, steering)?
+    } else {
+        let pixels = runtime.image_pixels(&request.images)?;
+        let images = runtime.image_features(&pixels.iter().collect::<Vec<_>>())?;
+        runtime.next_token_logits_after_images(&first[..shared], &suffixes, steering, images)?
+    };
     let mut logits: Vec<QuestionLogits> = request
         .questions
         .iter()

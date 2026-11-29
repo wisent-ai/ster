@@ -3,7 +3,7 @@
 
 use wisent_errors::{Cause, Code};
 
-const EXAMPLE: &str = "docs/examples/model/fixture.json, config.json and vocabulary.json show each field; run `ster model fixture create --from <declaration> --output <new directory>` again";
+const EXAMPLE: &str = concat!("docs/examples/model/fixture.json, config.json and vocabulary.json show each field; run `", crate::own_program!(), " model fixture create --from <declaration> --output <new directory>` again");
 
 pub static INPUT_MISSING: Cause = Cause {
     id: "input-missing",
@@ -71,7 +71,7 @@ pub static MLP_BIAS: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking fixture config {path}",
-    cause: "the config declares mlp_bias=true, but Ster's Llama consumer does not apply feed-forward biases; no checkpoint was written",
+    cause: concat!("the config declares mlp_bias=true, but ", crate::own_name!(), "'s Llama consumer does not apply feed-forward biases; no checkpoint was written"),
     observed: "{path}: \"mlp_bias\": true",
     remedy: "set mlp_bias to false in {path}",
     test: "tests/models/fixture.sh::a_feed_forward_bias_is_refused",

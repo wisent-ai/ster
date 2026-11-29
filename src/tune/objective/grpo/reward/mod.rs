@@ -1,25 +1,30 @@
 //! Where a completion's reward comes from, and what a run is asked for.
 
+mod environment;
+mod http;
+mod options;
 mod scorer;
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use candle_core::Tensor;
+use dane::Value;
 
 use crate::{
     failures::{
         refuse,
-        tune::policy::{SOURCE_BLANK, SOURCE_UNKNOWN},
+        tune::policy::{IMAGES_UNSHOWN, SOURCE_BLANK, SOURCE_UNKNOWN},
     },
-    runtime::{Completion, DeviceChoice, GenerationOptions},
-    workflow,
+    model::Images,
+    runtime::{Completion, DeviceChoice},
+    workflow::{self, PromptSet},
 };
 
-use super::super::super::checkpoint::Durable;
+use super::super::super::checkpoint::digest;
 use super::super::RewardModel;
+pub use environment::Environment;
+pub use options::{GrpoIteration, GrpoOptions, GrpoReport};
 use scorer::Scorer;
 
 /// Where a completion's reward comes from.
@@ -34,7 +39,7 @@ pub enum Reward {
     Length,
     Model(Box<RewardModel>),
     /// An outside scorer over HTTP ([`Scorer`]): the prompt and the
-    /// completion's text.
+    /// completion's text, never the prompt's images.
     Scorer(Scorer),
 }
 
@@ -81,108 +86,107 @@ impl Reward {
         }
     }
 
-    /// Scores one completion of `prompt`.
-    ///
-    /// The length reward counts the tokens the policy actually emitted, not the
-    /// characters it decoded to: tokens are what the objective can move, and a
-    /// character count would reward whichever token happens to be spelled
-    /// longest. The model reward sees the whole sequence, prompt included,
-    /// because a response is only good or bad relative to what it answers; the
-    /// outside scorer is sent the prompt beside the completion for the same
-    /// reason.
-    pub(super) fn score(&self, prompt: &str, completion: &Completion) -> Result<f64> {
-        match self {
-            Self::Length => Ok(completion.tokens.len() as f64),
-            Self::Model(model) => {
-                let mut ids = completion.prompt.clone();
-                ids.extend_from_slice(&completion.tokens);
-                model.score(&ids)
+    /// What a resumed run must share of this source, beside the words
+    /// `--reward` said: a reward artifact by the digest of its tensors and of
+    /// its sidecar, so an artifact trained again at the same path is not
+    /// taken for the one the run started with; a scorer by its address and
+    /// pointer; the length reward by its keyword.
+    pub(super) fn fingerprint(&self, requested: &str) -> Result<Value> {
+        Ok(match self {
+            Self::Length => Value::from(Self::LENGTH),
+            Self::Scorer(_) => Value::from(requested),
+            Self::Model(_) => {
+                let path = Path::new(requested.trim());
+                let sidecar = crate::lora::Artifact::sidecar_path(path);
+                dane::json!({
+                    "tensors_digest": digest(path)?,
+                    "sidecar_digest": digest(&sidecar)?,
+                })
             }
-            Self::Scorer(scorer) => scorer.score(prompt, &completion.text),
+        })
+    }
+
+    /// Refuses a reward artifact trained on pairs without images for a
+    /// prompt set whose prompts show images ([`unshown`]). The length
+    /// reward and an outside scorer read text, whatever the prompts show,
+    /// and say so on docs/guide/tuning/objectives/policy.md.
+    pub(super) fn check_images(&self, requested: &str, prompts: &PromptSet) -> Result<()> {
+        match self {
+            Self::Model(model) => unshown(model.reads_images(), requested, &prompts.images),
+            Self::Length | Self::Scorer(_) => Ok(()),
+        }
+    }
+
+    /// What this source reads of a prompt's preprocessed `pixels`: a reward
+    /// artifact trained on pairs with images reads their features
+    /// ([`RewardModel::images`]); every other source reads text only.
+    pub(super) fn images(&self, pixels: &[Tensor]) -> Result<Option<Images>> {
+        match self {
+            Self::Model(model) => model.images(pixels),
+            Self::Length | Self::Scorer(_) => Ok(None),
+        }
+    }
+
+    /// Scores every `(context, completion, images)` of `turns`, in order:
+    /// `completion` is the assistant's answer to `context`, the conversation
+    /// before it as `(role, text)`, the prompt first and the user's last
+    /// turn last; `images` are what [`Reward::images`] read of its prompt.
+    ///
+    /// The length reward counts the tokens the policy actually emitted, not
+    /// the characters it decoded to: tokens are what the objective can move,
+    /// and a character count would reward whichever token happens to be
+    /// spelled longest. The model reward renders each completion exactly as
+    /// its pairs were rendered when it was trained, after its prompt's
+    /// images when they were shown, `rows` to a forward pass
+    /// ([`RewardModel::score_turns`]), because a head read in another
+    /// rendering is reading a space it was not fitted in. The outside scorer
+    /// is asked once per completion and sent the prompt beside it, because a
+    /// response is only good or bad relative to what it answers — the whole
+    /// conversation as compact JSON when there is more than the prompt
+    /// before it — and is sent text alone.
+    pub(super) fn score_batch(
+        &self,
+        turns: &[(&[(&str, String)], &Completion, Option<&Images>)],
+        rows: usize,
+    ) -> Result<Vec<f64>> {
+        match self {
+            Self::Length => Ok(turns
+                .iter()
+                .map(|(_, completion, _)| completion.tokens.len() as f64)
+                .collect()),
+            // A judge reads the completion's final content alone, its
+            // reasoning removed (`chat::judged`), so a thought is never
+            // paid as the answer.
+            Self::Model(model) => {
+                let judged: Vec<String> = turns.iter().map(|(_, completion, _)| crate::chat::judged(&completion.text)).collect();
+                let texts: Vec<_> = turns.iter().zip(&judged).map(|(&(context, _, images), text)| (context, text.as_str(), images)).collect();
+                model.score_turns(&texts, rows)
+            }
+            Self::Scorer(scorer) => turns
+                .iter()
+                .map(|&(context, completion, _)| match (context, crate::chat::judged(&completion.text)) {
+                    ([(_, prompt)], text) => scorer.score(prompt, &text),
+                    (conversation, text) => scorer.score(&crate::json::compact(conversation), &text),
+                })
+                .collect(),
         }
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct GrpoOptions {
-    pub spec: crate::lora::Spec,
-    /// Completions drawn per prompt. Two is the smallest group with a baseline
-    /// that is not the sample itself.
-    pub group: usize,
-    /// Assistant turns per conversation. One is a single completion per
-    /// prompt; above one, a simulated user writes the turns in between.
-    pub turns: usize,
-    /// Passes over the prompt set. Each one re-samples, because the point is to
-    /// learn from what the *current* policy writes.
-    pub iterations: usize,
-    /// How hard the frozen reference pulls the policy back.
-    pub beta: f64,
-    pub learning_rate: f64,
-    /// Prompt groups folded into one optimizer step.
-    pub accumulation: usize,
-    pub warmup_steps: usize,
-    pub max_sequence: usize,
-    pub generation: GenerationOptions,
-    /// Where checkpoints are written and which one the run continues from.
-    pub durable: Durable,
-    /// What the run was started from, beyond these options: the model and
-    /// its revision, the digest of the prompts, the encoding and precision.
-    /// A checkpoint of a run with another fingerprint is refused.
-    pub identity: BTreeMap<String, Value>,
-}
-
-/// What one pass over the prompt set produced.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GrpoIteration {
-    pub iteration: usize,
-    pub groups: usize,
-    pub completions: usize,
-    pub mean_reward: f32,
-    pub reward_spread: f32,
-    pub mean_kl: f32,
-    pub policy_loss: f32,
-    /// Assistant turns per conversation, averaged: below `turns` when the
-    /// simulated user ended conversations early.
-    pub mean_turns: f32,
-    pub mean_completion_tokens: f32,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct GrpoReport {
-    pub reward: String,
-    pub prompts: usize,
-    pub trained_prompts: usize,
-    pub skipped_long: usize,
-    pub group: usize,
-    pub turns: usize,
-    /// The model that wrote the user's turns, when there were any.
-    pub user_model: Option<String>,
-    pub iterations: usize,
-    pub steps: usize,
-    pub beta: f64,
-    pub trainable_tensors: usize,
-    pub trainable_parameters: usize,
-    pub first_loss: f32,
-    pub final_loss: f32,
-    /// One entry per iteration, in order. This is the shape the run is read
-    /// in: a single mean over a policy that moved the whole time would hide
-    /// exactly the trend the operator is looking for.
-    pub history: Vec<GrpoIteration>,
-    pub mean_reward: f32,
-    pub mean_kl: f32,
-    pub policy_loss: f32,
-    pub max_new_tokens: usize,
-    pub temperature: f64,
-    pub top_p: Option<f64>,
-    pub seed: u64,
-    pub rank: usize,
-    pub alpha: f64,
-    pub targets: Vec<String>,
-    pub layers: Vec<usize>,
-    pub learning_rate: f64,
-    pub accumulation: usize,
-    /// The step the run continued from, when it was resumed.
-    pub resumed_from: Option<usize>,
-    /// The steps after which a checkpoint was written.
-    pub checkpoints: Vec<usize>,
+/// Refuses a judge that `reads` no images, the reward artifact
+/// `requested`, for prompts whose first with any shows `images` of them:
+/// it would judge answers about images it was never shown, and its scores
+/// would look ordinary.
+fn unshown(reads: bool, requested: &str, images: &[Vec<PathBuf>]) -> Result<()> {
+    match images.iter().position(|shown| !shown.is_empty()) {
+        Some(index) if !reads => Err(refuse(
+            &IMAGES_UNSHOWN,
+            &[
+                ("path", requested.trim()),
+                ("index", &index.to_string()),
+                ("count", &images[index].len().to_string()),
+            ],
+        )),
+        _ => Ok(()),
+    }
 }

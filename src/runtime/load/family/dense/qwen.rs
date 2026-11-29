@@ -1,11 +1,12 @@
 //! Qwen2, Qwen3, their mixtures of experts, Qwen3-Next, Qwen3.5, MiMo and Mellum.
 
-use {crate::failures::model::Stated, anyhow::Result};
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, DeltaRuleForm, DeltaRuleSpec, ExpertLayout, QueryKeyNorm, SharedExpert,
     SharedForm,
 };
+use crate::names::NAME;
 use crate::runtime::load::family::At;
 use crate::runtime::load::family::experts::{experts, qwen_dense_layers};
 use crate::runtime::load::family::read::layers::{every_layer, fits};
@@ -174,7 +175,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

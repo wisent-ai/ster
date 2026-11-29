@@ -16,7 +16,8 @@
 use candle_core::{D, DType, IndexOp, Tensor};
 use candle_nn::{Linear, Module, VarBuilder};
 
-use crate::model::{Cache, NormKind, ParameterNorm, Pass, StateSpaceSpec};
+use crate::lora::Site;
+use crate::model::{Cache, NormKind, ParameterNorm, Pass, Route, StateSpaceSpec, attention::project};
 
 use crate::model::layer::{
     norm::{Norm, NormSpec},
@@ -39,16 +40,21 @@ pub(in crate::model::layer) struct StateSpace {
     /// Jamba's `dt_layernorm`, `b_layernorm` and `c_layernorm`.
     parameter_norms: Option<[Norm; 3]>,
     spec: StateSpaceSpec,
+    /// The input and output projections' places and loaded adapters
+    /// (`state_in`, `state_out`).
+    sites: [Site; 2],
 }
 
 impl StateSpace {
     /// `builder` is the mixer's (`backbone.layers.{i}.mixer`, or Jamba's
-    /// `model.layers.{i}.mamba`).
+    /// `model.layers.{i}.mamba`); `sites` its input and output projections'
+    /// adapters.
     pub(in crate::model::layer) fn load(
         builder: VarBuilder<'_>,
         hidden: usize,
         eps: f64,
         spec: &StateSpaceSpec,
+        sites: [Site; 2],
     ) -> candle_core::Result<Self> {
         let StateSpaceSpec {
             inner,
@@ -114,11 +120,13 @@ impl StateSpace {
                 _ => None,
             },
             spec: *spec,
+            sites,
         })
     }
 
     /// Mixes `hidden` `[batch, sequence, width]`, continuing from the
-    /// layer's saved state when the cache keeps one.
+    /// layer's saved state when the cache keeps one; `route` says whether
+    /// the projections' adapters apply.
     ///
     /// Every step is composed of ops with a backward pass, so the same code
     /// serves inference and training.
@@ -127,6 +135,7 @@ impl StateSpace {
         hidden: &Tensor,
         layer: usize,
         cache: &mut Cache,
+        route: Route,
     ) -> candle_core::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let StateSpaceSpec {
@@ -138,7 +147,7 @@ impl StateSpace {
             ..
         } = self.spec;
         let dtype = hidden.dtype();
-        let projected = self.input.forward(hidden)?;
+        let projected = project(&self.input, self.sites[0].chosen().as_ref(), hidden, route)?;
         let stream = projected.narrow(2, 0, inner)?;
         let gate = projected.narrow(2, inner, inner)?;
 
@@ -214,7 +223,7 @@ impl StateSpace {
             cache.states[layer] = Some((next_history, scan));
         }
         let gated = (scanned * candle_nn::ops::silu(&gate.to_dtype(DType::F32)?)?)?;
-        self.output.forward(&gated.to_dtype(dtype)?)
+        project(&self.output, self.sites[1].chosen().as_ref(), &gated.to_dtype(dtype)?, route)
     }
 }
 

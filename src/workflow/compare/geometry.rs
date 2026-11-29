@@ -1,7 +1,7 @@
 //! The vector arithmetic a comparison of steering directions needs, in
 //! `f64` so a sum over a residual stream's width keeps its low bits.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{refuse, workflow::compare as causes};
 

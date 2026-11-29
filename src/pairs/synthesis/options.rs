@@ -3,8 +3,8 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::{
     failures::{pairs::synthesize, refuse},
@@ -56,7 +56,7 @@ impl SynthesisOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct SynthesisReport {
     /// What wrote these pairs: `local:<model id>` or `brama:<route>`. First in
     /// the report because every other number below is only interpretable once

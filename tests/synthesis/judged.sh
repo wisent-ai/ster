@@ -34,6 +34,8 @@ mkdir -p "$ROOT/home"
 # model id is fetched into the Hub cache STER_TEST_HF_HOME names, or into
 # one of this run's own.
 export HOME="$ROOT/home" HF_HOME="${STER_TEST_HF_HOME:-$ROOT/home/huggingface}"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 echo "model: $MODEL on $DEVICE" >>"$REPORT"

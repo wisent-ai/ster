@@ -1,8 +1,8 @@
 //! The steering operations' requests: training a direction, choosing one,
 //! scoring one, generating with one, and reading raw representations.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use super::{ModelRequest, Validate, defaults::*, require};
 use ster::failures::request::unpaired;
@@ -14,101 +14,133 @@ const ARTIFACT: &str = "the path of a steering artifact";
 /// What a request's `output` field holds where it writes an artifact.
 const ARTIFACT_OUT: &str = "the path the steering artifact is written to";
 use ster::{ChatChoice, Precision, TrainingMethod};
+use ster::representation::Settings;
+use ster::workflow::{Position, Reading};
+
+/// The estimator settings a request names, each left out at the default
+/// `--pca-iterations`, `--logistic-steps`, `--logistic-learning-rate` and
+/// `--logistic-l2` state; `ldaShrinkage` has none.
+#[derive(Debug, Default, FromData)]
+#[data(rename_all = "camelCase")]
+pub(in crate::request) struct EstimatorRequest {
+    #[data(default)]
+    pub(in crate::request) pca_iterations: Option<usize>,
+    #[data(default)]
+    pub(in crate::request) logistic_steps: Option<usize>,
+    #[data(default)]
+    pub(in crate::request) logistic_learning_rate: Option<f32>,
+    #[data(default)]
+    pub(in crate::request) logistic_l2: Option<f32>,
+    #[data(default)]
+    pub(in crate::request) lda_shrinkage: Option<f64>,
+}
+
+impl EstimatorRequest {
+    pub(in crate::request) fn settings(&self) -> Settings {
+        let defaults = Settings::default();
+        Settings {
+            pca_iterations: self.pca_iterations.unwrap_or(defaults.pca_iterations),
+            logistic_steps: self.logistic_steps.unwrap_or(defaults.logistic_steps),
+            logistic_learning_rate: self.logistic_learning_rate.unwrap_or(defaults.logistic_learning_rate),
+            logistic_l2: self.logistic_l2.unwrap_or(defaults.logistic_l2),
+            lda_shrinkage: self.lda_shrinkage,
+        }
+    }
+
+    /// How a request reads at `position` (`last` when absent) and fits with
+    /// these settings.
+    pub(in crate::request) fn reading(&self, position: Option<&str>) -> Result<Reading> {
+        Ok(Reading {
+            position: Position::parse(position.unwrap_or("last"))?,
+            settings: self.settings(),
+        })
+    }
+}
+
+/// The strength selection a request's `strengths`, `batchSize`,
+/// `maxSequence`, `neutral` and `neutralTokens` ask for, the neutral prompts
+/// read; nothing without strengths. Their pairing was checked when the body
+/// was validated.
+pub(in crate::request) fn strength_options(
+    strengths: Vec<f64>,
+    batch: Option<usize>,
+    max_sequence: Option<usize>,
+    neutral: Option<&str>,
+    neutral_tokens: Option<usize>,
+) -> Result<Option<ster::tune::StrengthOptions>> {
+    let (false, Some(batch), Some(max_sequence)) = (strengths.is_empty(), batch, max_sequence) else {
+        return Ok(None);
+    };
+    let neutral = match (neutral, neutral_tokens) {
+        (Some(path), Some(tokens)) => {
+            let set = ster::PromptSet::load(std::path::Path::new(path))?;
+            set.text_only("measure a strength's side effects on")?;
+            Some(ster::tune::Neutral { prompts: set.prompts, tokens })
+        }
+        _ => None,
+    };
+    let options = ster::tune::StrengthOptions { strengths, batch, max_sequence, neutral };
+    options.check()?;
+    Ok(Some(options))
+}
+
+/// Refuses `neutral` without `neutralTokens` and the other way round.
+fn check_neutral(neutral: Option<&str>, neutral_tokens: Option<usize>) -> Result<()> {
+    use ster::failures::{refuse, tune::strength::NEUTRAL_UNPAIRED};
+    match (neutral, neutral_tokens) {
+        (Some(_), None) => Err(refuse(&NEUTRAL_UNPAIRED, &[("given", "neutral"), ("missing", "neutralTokens")])),
+        (None, Some(_)) => Err(refuse(&NEUTRAL_UNPAIRED, &[("given", "neutralTokens"), ("missing", "neutral")])),
+        _ => Ok(()),
+    }
+}
 
 mod artifacts;
+mod features;
+mod generation;
 mod score;
+mod training;
 
 pub(in crate::request) use artifacts::{
     AblateRequest, CompareRequest, CurveRequest, InspectRequest, ProjectRequest,
 };
+pub(in crate::request) use features::{ItiRequest, SaeFeatureRequest, SaeRankRequest};
+pub(in crate::request) use generation::GenerateRequest;
 pub(in crate::request) use score::ScoreRequest;
+pub(in crate::request) use training::{OptimizeRequest, TrainRequest};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(in crate::request) struct TrainRequest {
-    #[serde(flatten)]
-    pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
-    pub(in crate::request) pairs: String,
-    #[serde(default)]
-    pub(in crate::request) output: String,
-    #[serde(default = "default_layers")]
-    pub(in crate::request) layers: String,
-    #[serde(default = "default_method")]
-    pub(in crate::request) method: TrainingMethod,
-    /// `auto` reads every pair through the model's own chat template when it
-    /// publishes one, `off` reads it as raw text. A direction is fitted in
-    /// whatever space the pairs were read in and added in whatever space
-    /// generation runs in.
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
-    /// The dtype the base weights are mapped at: `f32`, `f16`, or `bf16`. A
-    /// direction is fitted in whatever space the prompts were read in, so two
-    /// artifacts trained at different precisions are not interchangeable.
-    #[serde(default = "default_precision")]
-    pub(in crate::request) precision: Precision,
-}
-
-impl Validate for TrainRequest {
-    fn validate(&self) -> Result<()> {
-        self.model.check("vector/train")?;
-        require(&self.pairs, "vector/train", "pairs", PAIRS, "--pairs")?;
-        require(&self.output, "vector/train", "output", ARTIFACT_OUT, "--output")
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(in crate::request) struct OptimizeRequest {
-    #[serde(flatten)]
-    pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
-    pub(in crate::request) pairs: String,
-    #[serde(default)]
-    pub(in crate::request) output: String,
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
-    pub(in crate::request) precision: Precision,
-    #[serde(default = "default_layers")]
-    pub(in crate::request) layers: String,
-    /// Fraction of the pairs held out to rank candidates on; required.
-    pub(in crate::request) holdout: f64,
-}
-
-impl Validate for OptimizeRequest {
-    fn validate(&self) -> Result<()> {
-        self.model.check("vector/optimize")?;
-        require(&self.pairs, "vector/optimize", "pairs", PAIRS, "--pairs")?;
-        require(&self.output, "vector/optimize", "output", ARTIFACT_OUT, "--output")
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct EvaluateRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) pairs: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) vector: String,
     /// It should match the run that trained the artifact for the same reason
     /// `precision` should.
-    #[serde(default = "default_chat_template")]
+    #[data(default = "default_chat_template")]
     pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
+    #[data(default = "default_precision")]
     pub(in crate::request) precision: Precision,
     /// Strengths to measure the artifact at, as `--strengths` takes them;
     /// empty measures none.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) strengths: Vec<f64>,
     /// Pairs per forward pass while measuring strengths; required with them.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) batch_size: Option<usize>,
     /// Longest pair side measured, in tokens; required with strengths.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) max_sequence: Option<usize>,
+    /// A prompt set each strength is also measured on, as `--neutral`
+    /// names it; required with `neutralTokens`.
+    #[data(default)]
+    pub(in crate::request) neutral: Option<String>,
+    /// The tokens each neutral prompt is continued by; required with
+    /// `neutral`.
+    #[data(default)]
+    pub(in crate::request) neutral_tokens: Option<usize>,
 }
 
 impl Validate for EvaluateRequest {
@@ -117,97 +149,51 @@ impl Validate for EvaluateRequest {
         self.model.check(OPERATION)?;
         require(&self.pairs, OPERATION, "pairs", PAIRS, "--pairs")?;
         require(&self.vector, OPERATION, "vector", ARTIFACT, "--vector")?;
-        if self.strengths.is_empty() {
-            if let Some(batch) = self.batch_size {
-                return Err(unpaired(OPERATION, "batchSize", &batch.to_string(), "strengths"));
-            }
-            if let Some(longest) = self.max_sequence {
-                return Err(unpaired(OPERATION, "maxSequence", &longest.to_string(), "strengths"));
-            }
-            return Ok(());
-        }
-        let strengths = format!("{:?}", self.strengths);
-        if self.batch_size.is_none() {
-            return Err(unpaired(OPERATION, "strengths", &strengths, "batchSize"));
-        }
-        if self.max_sequence.is_none() {
-            return Err(unpaired(OPERATION, "strengths", &strengths, "maxSequence"));
-        }
-        Ok(())
+        check_strengths(OPERATION, &self.strengths, self.batch_size, self.max_sequence)?;
+        check_neutral(self.neutral.as_deref(), self.neutral_tokens)
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(in crate::request) struct GenerateRequest {
-    #[serde(flatten)]
-    pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
-    pub(in crate::request) prompt: String,
-    /// Steering artifacts added during generation, each at its own
-    /// strength; empty generates unsteered. Token budget, temperature and
-    /// seed are the caller's; Ster assumes none. Temperature zero is argmax.
-    #[serde(default)]
-    pub(in crate::request) steering: Vec<SteeringPart>,
-    /// A frozen LoRA adapter artifact trained for this exact model. Ster
-    /// refuses a mismatch rather than steering the wrong residual stream.
-    #[serde(default)]
-    pub(in crate::request) adapter: Option<String>,
-    pub(in crate::request) max_new_tokens: usize,
-    pub(in crate::request) temperature: f64,
-    /// Nucleus mass; absent samples from the whole distribution.
-    #[serde(default)]
-    pub(in crate::request) top_p: Option<f64>,
-    pub(in crate::request) seed: u64,
-    /// `auto` renders the prompt through the model's own chat template when
-    /// it publishes one, `off` sends raw text. An instruct checkpoint handed
-    /// a bare prompt continues it instead of answering it.
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
-    pub(in crate::request) precision: Precision,
-}
-
-/// One steering artifact and the scale it is added at. The strength has no
-/// default: Ster assumes no steering scale.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::request) struct SteeringPart {
-    pub(in crate::request) vector: String,
-    pub(in crate::request) strength: f64,
-}
-
-impl Validate for GenerateRequest {
-    fn validate(&self) -> Result<()> {
-        self.model.check("generate")?;
-        for (index, part) in self.steering.iter().enumerate() {
-            require(
-                &part.vector,
-                "generate",
-                &format!("steering[{index}].vector"),
-                ARTIFACT,
-                "--vector",
-            )?;
+/// Refuses `batchSize` or `maxSequence` without strengths, and strengths
+/// without both.
+fn check_strengths(operation: &str, strengths: &[f64], batch_size: Option<usize>, max_sequence: Option<usize>) -> Result<()> {
+    if strengths.is_empty() {
+        if let Some(batch) = batch_size {
+            return Err(unpaired(operation, "batchSize", &batch.to_string(), "strengths"));
         }
-        require(&self.prompt, "generate", "prompt", "the text the model continues", "--prompt")
+        if let Some(longest) = max_sequence {
+            return Err(unpaired(operation, "maxSequence", &longest.to_string(), "strengths"));
+        }
+        return Ok(());
     }
+    let strengths = format!("{strengths:?}");
+    if batch_size.is_none() {
+        return Err(unpaired(operation, "strengths", &strengths, "batchSize"));
+    }
+    if max_sequence.is_none() {
+        return Err(unpaired(operation, "strengths", &strengths, "maxSequence"));
+    }
+    Ok(())
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct ExtractRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) input: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) output: String,
-    #[serde(default = "default_layers")]
+    #[data(default = "default_layers")]
     pub(in crate::request) layers: String,
-    #[serde(default = "default_chat_template")]
+    #[data(default = "default_chat_template")]
     pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
+    #[data(default = "default_precision")]
     pub(in crate::request) precision: Precision,
+    /// `last` or `mean`, as `--position` takes it; absent is `last`.
+    #[data(default)]
+    pub(in crate::request) position: Option<String>,
 }
 
 impl Validate for ExtractRequest {
@@ -224,15 +210,15 @@ impl Validate for ExtractRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct ParityRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
     /// The parity file `ster parity --input` reads.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) input: String,
-    #[serde(default = "default_precision")]
+    #[data(default = "default_precision")]
     pub(in crate::request) precision: Precision,
 }
 

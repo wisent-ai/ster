@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Architecture, LatentAttention, Positions, RopeScaling};
 use crate::runtime::load::family::read::{number, whole, within};

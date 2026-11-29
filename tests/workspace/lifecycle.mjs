@@ -16,6 +16,8 @@ const FAILURE = 1;
 // Fixed result/process identities: https://ster.wisent.com/docs/request-api#events-and-exit-status
 const USAGE = 2;
 const repository = fileURLToPath(new URL('../../', import.meta.url));
+// The product's names, as wisent-names.json at the checkout's root gives them.
+const product = JSON.parse(readFileSync(join(repository, 'wisent-names.json'), 'utf8')).own;
 function required(name) {
   const value = process.env[name];
   assert.ok(value, `${name} is required; state the real candidate input before running this journey`);
@@ -34,7 +36,7 @@ const fixture = join(root, 'fixture');
 const home = join(fixture, 'home');
 const data = join(fixture, 'data');
 const stateHome = join(fixture, 'state');
-const manifest = join(data, 'ster', 'workspace.json');
+const manifest = join(data, product.id, 'workspace.json');
 mkdirSync(home, { recursive: true });
 mkdirSync(data, { recursive: true });
 const isolatedEnvironment = { HOME: home, XDG_DATA_HOME: data, XDG_STATE_HOME: stateHome };
@@ -119,7 +121,7 @@ try {
   assert.equal(persisted.trait_name, input.trait_name);
   assert.equal((await summary()).active_pair_set, first);
   const imported = state('first imported');
-  const onboarding = JSON.parse(readFileSync(join(stateHome, 'ster', 'first-use.json'), 'utf8'));
+  const onboarding = JSON.parse(readFileSync(join(stateHome, product.id, 'first-use.json'), 'utf8'));
   assert.equal(onboarding.status, 'completed');
   assert.equal(onboarding.evidence.contrastive_pair_set_imported, true);
   assert.equal(onboarding.evidence.pair_set_path, accepted.path);
@@ -187,7 +189,7 @@ try {
   assert.equal(empty.active_pair_set, null);
   const final = state('all imported sets removed');
   const unknown = await cli(['workspace', 'select', first], FAILURE);
-  assert.ok(unknown.stderr.includes(`the Ster workspace holds no pair set named ${first}; it holds none — import one with \`ster workspace import\``));
+  assert.ok(unknown.stderr.includes(`the ${product.name} workspace holds no pair set named ${first}; it holds none — import one with \`${product.program} workspace import\``));
   unchanged(final, 'unknown id after removal');
   assert.deepEqual(readFileSync(local), sourceBytes);
   report.verdict = 'passed';

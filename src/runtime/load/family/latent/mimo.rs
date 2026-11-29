@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{Architecture, GlobalAttention, Names, QkvLayout};
 use crate::runtime::load::family::experts::deepseek::deepseek_experts;
@@ -43,7 +45,7 @@ pub(in crate::runtime::load::family) fn mimo_v2(
                     Unimplemented,
                     in raw,
                     [windowed, full],
-                    "{} gives its sliding-window layers {windowed} {own} and its full-attention layers {full} {stated}; Ster builds both kinds with one head count and width",
+                    "{} gives its sliding-window layers {windowed} {own} and its full-attention layers {full} {stated}; {NAME} builds both kinds with one head count and width",
                     path.display()
                 );
             }
@@ -57,7 +59,7 @@ pub(in crate::runtime::load::family) fn mimo_v2(
             Unimplemented,
             in raw,
             ["attention_projection_layout"],
-            "{} declares attention_projection_layout {other:?}; Ster implements separate projections and fused_qkv",
+            "{} declares attention_projection_layout {other:?}; {NAME} implements separate projections and fused_qkv",
             path.display()
         ),
     };

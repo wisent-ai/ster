@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{Architecture, LayerPlan, Loops, Names, QueryKeyNorm};
 use crate::runtime::load::family::At;
@@ -60,7 +62,7 @@ pub(in crate::runtime::load::family) fn configure(
                         Unimplemented,
                         in raw,
                         [key],
-                        "{} turns on Nanbeige's {key}, which Ster does not implement",
+                        "{} turns on Nanbeige's {key}, which {NAME} does not implement",
                         path.display()
                     );
                 }
@@ -73,7 +75,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["ngram_vocab_size_ratio"],
-                    "{} declares Nanbeige's n-gram embeddings (ngram_vocab_size_ratio), which Ster does not implement",
+                    "{} declares Nanbeige's n-gram embeddings (ngram_vocab_size_ratio), which {NAME} does not implement",
                     path.display()
                 );
             }
@@ -118,7 +120,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())
@@ -205,7 +207,7 @@ pub(in crate::runtime::load::family) fn deci_plans(
                         refused!(
                             Unimplemented,
                             [format!("block_configs[{layer}].{name}") => section],
-                            "{} sets layer {layer}'s {name} {key}, which Ster does not implement",
+                            "{} sets layer {layer}'s {name} {key}, which {NAME} does not implement",
                             path.display()
                         );
                     }
@@ -216,7 +218,7 @@ pub(in crate::runtime::load::family) fn deci_plans(
                     refused!(
                         Unimplemented,
                         [format!("block_configs[{layer}].attention") => attention],
-                        "{} sets layer {layer}'s attention {key}, which Ster does not implement",
+                        "{} sets layer {layer}'s attention {key}, which {NAME} does not implement",
                         path.display()
                     );
                 }
@@ -231,7 +233,7 @@ pub(in crate::runtime::load::family) fn deci_plans(
                         format!("block_configs[{layer}].ffn.hidden_act") => describe(ffn.get("hidden_act")),
                         "hidden_act" => describe(raw.get("hidden_act")),
                     ],
-                    "{} gives layer {layer} its own feed-forward hidden_act; Ster runs one activation in every layer",
+                    "{} gives layer {layer} its own feed-forward hidden_act; {NAME} runs one activation in every layer",
                     path.display()
                 );
             }

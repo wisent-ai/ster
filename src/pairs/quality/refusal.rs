@@ -8,9 +8,9 @@
 //! exact answer form, not by a list of phrasings: a refusal worded any other
 //! way, or in another language, is still a refusal.
 
-use anyhow::Result;
-use serde::Deserialize;
-use serde_json::error::Category;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
+use dane::error::Category;
 
 use crate::failures::{pairs::synthesize::{VERDICT_MALFORMED, VERDICT_SHAPE}, refuse};
 
@@ -22,8 +22,8 @@ pub(crate) fn judgement_prompt(question: &str, personality: &str, answer: &str) 
 }
 
 /// The one answer form the judgement accepts.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromData)]
+#[data(deny_unknown_fields)]
 struct Verdict {
     refuses: bool,
 }
@@ -33,7 +33,7 @@ struct Verdict {
 /// JSON, or JSON of another form.
 pub(crate) fn verdict(generator: &str, text: &str) -> Result<bool> {
     let trimmed = text.trim();
-    let verdict: Verdict = serde_json::from_str(trimmed).map_err(|error| {
+    let verdict: Verdict = dane::from_str(trimmed).map_err(|error| {
         let cause = match error.classify() {
             Category::Data => &VERDICT_SHAPE,
             Category::Syntax | Category::Eof | Category::Io => &VERDICT_MALFORMED,

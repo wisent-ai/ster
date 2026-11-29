@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 use tokenizers::{
     AddedToken, Tokenizer, pre_tokenizers::sequence::Sequence as PreTokenizerSequence,
 };

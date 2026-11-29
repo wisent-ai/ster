@@ -9,6 +9,7 @@
 
 use wisent_errors::{Cause, Code, Operation};
 
+use super::super::model::memory::MEMORY;
 use super::super::refuse;
 use super::super::runtime::encode::ENCODE;
 use super::super::tensor::{self, TENSOR};
@@ -22,12 +23,13 @@ pub fn nothing_fits(
     purpose: &str,
     lengths: impl IntoIterator<Item = usize>,
     limit: usize,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     let mut count: usize = Default::default();
     let shortest = lengths
         .into_iter()
         .inspect(|_| count += 1)
         .min()
+        // fallback: with no lengths at all (a count of 0) the shortest is shown as usize::MAX, past any limit.
         .unwrap_or(usize::MAX);
     refuse(
         &NOTHING_FITS,
@@ -42,13 +44,13 @@ pub fn nothing_fits(
 }
 
 /// The refusal of `name`, of shape `dims`, the device could not allocate.
-pub fn unallocatable(name: &str, dims: &[usize], error: candle_core::Error) -> anyhow::Error {
+pub fn unallocatable(name: &str, dims: &[usize], error: candle_core::Error) -> wisent_errors::Fault {
     tensor::computing(&format!("allocating {name}, a tensor of shape {dims:?}"), error)
 }
 
 /// The refusal of a forward pass that scores `what` without training, when
 /// the device fails it: `error` itself when a cause already declares it.
-pub fn score_failed(what: &str, error: anyhow::Error) -> anyhow::Error {
+pub fn score_failed(what: &str, error: wisent_errors::Fault) -> wisent_errors::Fault {
     tensor::within(error, &format!("scoring {what}"))
 }
 
@@ -94,10 +96,22 @@ pub static STEP_EMPTY: Cause = Cause {
     usage: false,
     exit: None,
     failed: "taking optimizer step {step}",
-    cause: "the step was planned with {forwards} forwards holding {units} {unit}s, so no loss was summed for its backward pass: the planner cuts every step from a non-empty slice of the epoch's order, so this is a defect of Ster, not of the data",
+    cause: concat!("the step was planned with {forwards} forwards holding {units} {unit}s, so no loss was summed for its backward pass: the planner cuts every step from a non-empty slice of the epoch's order, so this is a defect of ", crate::own_name!(), ", not of the data"),
     observed: "step {step}: {forwards} forwards, {units} {unit}s, {tensors} trained tensors; nothing was written for this step",
-    remedy: "report it at https://github.com/wisent-ai/ster/issues with the command and its --batch-size and --accumulation; the run's earlier checkpoints are left as they were",
+    remedy: concat!("report it at https://github.com/", crate::own_owner_repository!(), "/issues with the command and its --batch-size and --accumulation; the run's earlier checkpoints are left as they were"),
     test: "tests/tuning/scales/settings.sh::a_step_planned_without_units_is_refused",
+};
+
+pub static GRADIENT_NOT_FINITE: Cause = Cause {
+    id: "gradient-not-finite",
+    code: Code::Refused,
+    usage: false,
+    exit: None,
+    failed: "clipping the gradient of optimizer step {step}",
+    cause: "the whole gradient of the step's loss has a norm that is not a finite number, so scaling it to --max-grad-norm {max} would write not-a-number into every trained tensor; the step is refused before any tensor moves",
+    observed: "step {step}: gradient norm {norm} over {tensors} trained tensors at learning rate {rate}",
+    remedy: "lower --learning-rate or raise --warmup-steps so the run does not diverge, then start it again or --resume it from a checkpoint written before the divergence",
+    test: "tests/tuning/scales/settings.sh::a_gradient_that_is_not_finite_is_refused",
 };
 
 /// What every trainer does once its model is loaded and before its loss is
@@ -106,8 +120,8 @@ pub static STEP_EMPTY: Cause = Cause {
 pub static RUN: Operation = Operation {
     id: "ster.tune.run",
     entries: &[],
-    uses: &[&ENCODE, &TENSOR],
-    summary: "open the adapters a loaded model trains, fingerprint the data for its checkpoints, encode every unit that fits the sequence limit, score what the run measures without training, and take each optimizer step on the device",
+    uses: &[&ENCODE, &TENSOR, &MEMORY],
+    summary: "open the adapters a loaded model trains, fingerprint the data for its checkpoints, encode every unit that fits the sequence limit, score what the run measures without training, clip each step's gradient when asked, and take each optimizer step on the device",
     docs: DOCS,
     warnings: &[],
     causes: &[
@@ -115,5 +129,6 @@ pub static RUN: Operation = Operation {
         &NOTHING_FITS,
         &SIDE_UNPREDICTABLE,
         &STEP_EMPTY,
+        &GRADIENT_NOT_FINITE,
     ],
 };

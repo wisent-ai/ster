@@ -2,10 +2,10 @@
 //! its sidecar declares, and that every tensor it declares is there, shaped
 //! and finite.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Tensor};
 
-use super::super::{Widths, adapter::Adapter};
+use super::super::{VisionSite, Widths, adapter::Adapter};
 use super::{ARTIFACT_SCHEMA_VERSION, Artifact, Kind, REWARD_HEAD_TENSOR};
 use crate::failures::{
     lora::artifact::{
@@ -95,6 +95,21 @@ impl Artifact {
                 for (name, tensor) in [(&a_name, a), (&b_name, b)] {
                     finite(name, tensor)?;
                 }
+                if self.decomposed {
+                    self.magnitude(&Adapter::magnitude_name(*layer, *target), b)?;
+                }
+            }
+        }
+        for module in &self.vision_modules {
+            let (a_name, b_name) = VisionSite::tensor_names(module);
+            let (a, b) = (self.tensor(&a_name)?, self.tensor(&b_name)?);
+            check_factor(&a_name, a, 0, self.rank)?;
+            check_factor(&b_name, b, 1, self.rank)?;
+            for (name, tensor) in [(&a_name, a), (&b_name, b)] {
+                finite(name, tensor)?;
+            }
+            if self.decomposed {
+                self.magnitude(&VisionSite::magnitude_name(module), b)?;
             }
         }
         // The head is the whole point of a reward artifact and meaningless in
@@ -134,6 +149,26 @@ impl Artifact {
             .ok_or_else(|| refuse(&TENSOR_ABSENT, &[("name", name)]))
     }
 
+    /// A decomposed adapter's magnitude `name`: present, one length per row
+    /// of its factor `b`, and finite.
+    fn magnitude(&self, name: &str, b: &Tensor) -> Result<()> {
+        let magnitude = self.tensor(name)?;
+        let outputs = b.dims()[0];
+        if magnitude.dims() != [outputs] {
+            let shape = format!("{:?}", magnitude.dims());
+            return Err(refuse(
+                &TENSOR_SHAPE,
+                &[
+                    ("name", name),
+                    ("found", &format!("{} dimensions of {shape}", magnitude.dims().len())),
+                    ("expected", &format!("one of {outputs}")),
+                    ("shape", &shape),
+                ],
+            ));
+        }
+        finite(name, magnitude)
+    }
+
     /// Checks the remaining factor axes against the checkpoint before attaching it.
     pub(crate) fn validate_widths(&self, widths: Widths) -> Result<()> {
         for &layer in &self.layers {
@@ -152,6 +187,38 @@ impl Artifact {
                             ],
                         ));
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a vision module none of `sites` (every projection of
+    /// `model`'s tower and projector) is, and factors of another width.
+    pub(crate) fn validate_vision_widths(&self, sites: &[VisionSite], model: &str) -> Result<()> {
+        for module in &self.vision_modules {
+            let Some(site) = sites.iter().find(|site| &site.module == module) else {
+                return Err(refuse(
+                    &crate::failures::model::vision::MODULE_UNKNOWN,
+                    &[
+                        ("module", module),
+                        ("place", &format!("the vision tower of {model}")),
+                        ("known", &format!("{} adaptable projections", sites.len())),
+                    ],
+                ));
+            };
+            let (a, b) = VisionSite::tensor_names(module);
+            for (name, expected) in [(a, [self.rank, site.inputs]), (b, [site.outputs, self.rank])] {
+                let tensor = self.tensor(&name)?;
+                if tensor.dims() != expected {
+                    return Err(refuse(
+                        &WIDTH_UNFIT,
+                        &[
+                            ("name", &name),
+                            ("found", &format!("{:?}", tensor.dims())),
+                            ("expected", &format!("{expected:?}")),
+                        ],
+                    ));
                 }
             }
         }

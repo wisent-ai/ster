@@ -18,6 +18,12 @@ impl Architecture {
     /// rows alone. Phi-3 stacks query, key and value; GPT-NeoX interleaves
     /// them head by head; Phi-3 and GLM stack gate above up.
     pub fn placement(&self, target: Target, layer: usize, config: &Config) -> Option<Placement> {
+        // A shared expert adapter adds to every routed expert's tensor of
+        // its kind, which is no one tensor to merge into or export; a
+        // state-space mixer's adapters are applied at run time alone.
+        if target.is_expert() || target.is_state() {
+            return None;
+        }
         let feed_forward = matches!(target, Target::Gate | Target::Up | Target::Down);
         if feed_forward && self.experts.is_some() {
             return None;

@@ -6,9 +6,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::Architecture;
 use crate::runtime::load::family::custom::hrm::hrm_text;
@@ -223,7 +225,7 @@ pub(super) fn family(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     // A rotation stated per layer kind (Transformers 5's `rope_parameters`

@@ -2,13 +2,14 @@
 //! hub, and the config questions every loader asks of them.
 
 mod resolve;
+mod vision;
 
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::{Config, LlamaConfig, LlamaEosToks};
 
 use crate::{
@@ -43,6 +44,12 @@ pub struct Checkpoint {
     /// rather than a checkpoint to refuse.
     pub tokenizer_config: Option<PathBuf>,
     pub chat_template: Option<PathBuf>,
+    /// The image preprocessing file a vision-language checkpoint states
+    /// beside its config (docs/guide/models/vision.md): the local
+    /// directory's path whether or not it exists, or the Hub's file when
+    /// the repository publishes one. Read only when the config states
+    /// `vision_config`.
+    pub preprocessor: Option<PathBuf>,
     /// Whether the config and weights are Transformers' or Mistral's own.
     pub layout: Layout,
 }
@@ -65,7 +72,7 @@ impl Checkpoint {
             {
                 object
                     .entry("eos_token_id")
-                    .or_insert(serde_json::Value::from(eos));
+                    .or_insert(dane::Value::from(eos));
             }
         }
         let (model_type, found) = supported(&raw, &self.config)?;
@@ -110,7 +117,7 @@ impl Checkpoint {
 /// or of a quantized checkpoint. A remote-code config may leave `model_type`
 /// to its config class (LongCat-Flash-Lite); its `architectures` class then
 /// names it.
-fn supported(raw: &serde_json::Value, path: &Path) -> Result<(String, Family)> {
+fn supported(raw: &dane::Value, path: &Path) -> Result<(String, Family)> {
     let families: Vec<&str> = Family::ALL
         .iter()
         .map(|family| family.model_type())
@@ -118,8 +125,8 @@ fn supported(raw: &serde_json::Value, path: &Path) -> Result<(String, Family)> {
     let families = families.join(", ");
     let shown = path.display().to_string();
     let model_type = match raw.get("model_type") {
-        Some(serde_json::Value::String(stated)) => stated.clone(),
-        None | Some(serde_json::Value::Null) => match Family::of_architectures(raw, path)? {
+        Some(dane::Value::String(stated)) => stated.clone(),
+        None | Some(dane::Value::Null) => match Family::of_architectures(raw, path)? {
             Some(found) => found.model_type().to_owned(),
             None => {
                 let architectures = match raw.get("architectures") {
@@ -157,18 +164,9 @@ fn supported(raw: &serde_json::Value, path: &Path) -> Result<(String, Family)> {
             ],
         ));
     };
-    if let Some(stated) = raw.get("quantization_config") {
-        return Err(refuse(
-            &causes::QUANTIZED,
-            &[
-                ("path", &shown),
-                (
-                    "value",
-                    &stated.to_string().trim(),
-                ),
-            ],
-        ));
-    }
+    // A quantization Ster dequantizes passes; any other is refused here,
+    // before a weight is mapped.
+    super::quantized::Quantization::read(raw, path)?;
     Ok((model_type, found))
 }
 

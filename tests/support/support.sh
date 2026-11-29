@@ -35,9 +35,10 @@ export WISENT_TELEMETRY_HOME="$ROOT/state"
 # The binary runs under this run's own home, never the operator's; the pair
 # set it misses lies inside that home, which the report must not carry.
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/xdg-state"
+export TMPDIR="$HOME"
 mkdir -p "$HOME"
 # Port 9, the IANA discard port: the failure this test queues is sent nowhere.
-export WISENT_TELEMETRY_COLLECTOR_URL="http://127.0.0.1:9/api/analytics/mobile/collect"
+export WISENT_TELEMETRY_COLLECTOR_URL="http://[::1]:9/api/analytics/mobile/collect"
 export WISENT_SUPPORT_URL="$STER_TEST_SUPPORT"
 unset DO_NOT_TRACK
 ORIGIN=${STER_TEST_SUPPORT_AGENT:-${STER_TEST_SUPPORT%%/v1/*}}
@@ -127,7 +128,7 @@ run 1 support report --description "something failed"
 said "WISENT_SUPPORT_URL holds http://support.example/v1/public/reports"
 passed "a plain-http support address is refused by name"
 
-export WISENT_SUPPORT_URL="http://127.0.0.1:9/v1/public/reports"
+export WISENT_SUPPORT_URL="http://[::1]:9/v1/public/reports"
 run 1 support report --description "something failed"
 said "support could not be reached"
 said "nothing was filed"

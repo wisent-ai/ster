@@ -1,7 +1,7 @@
 //! Native T5 encoder-decoder model. Layer selections and adapters address the
 //! decoder stack; source encoding and decoder cross-attention stay frozen.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_nn::{Embedding, Linear, VarBuilder, embedding, linear_no_bias};
 
 use crate::failures::{amend, model::weights_unfit};

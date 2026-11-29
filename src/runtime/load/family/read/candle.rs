@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use super::stated;
 use crate::failures::{model::config as causes, refuse};
@@ -52,7 +52,7 @@ pub(in crate::runtime::load) fn llama_config(
             ));
         }
     }
-    serde_json::from_value(raw.clone()).map_err(|error| {
+    dane::from_value(raw.clone()).map_err(|error| {
         refuse(
             &causes::UNDECODABLE,
             &[

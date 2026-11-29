@@ -26,15 +26,16 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use super::super::{
     batch,
     encode::encode_examples,
     examples::ExampleSet,
-    preflight::{Preflight, sequence_logprob},
+    preflight::{Preflight, targeted_logprob},
 };
+use crate::chat::ReasoningLoss;
 use crate::{failures::tune::run::score_failed, model::Route, runtime::Runtime, workflow};
 
 mod provenance;
@@ -126,15 +127,17 @@ impl EvaluateOptions {
             batch: Some(self.batch),
             learning_rate: 1.0,
             max_sequence: self.max_sequence,
+            // Scoring takes no optimizer step, so there is no gradient to clip.
+            max_grad_norm: None,
         }
         .check()
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct EvaluatedExample {
     pub index: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub system: Option<String>,
     pub prompt: String,
     pub completion: String,
@@ -143,7 +146,7 @@ pub struct EvaluatedExample {
     pub perplexity: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct EvaluateReport {
     pub model: String,
     pub model_revision: Option<String>,
@@ -194,10 +197,12 @@ pub fn evaluate(
 
     // Encoded up front, so every skip is reported before the first score and
     // so the batch planner can see how long each example is.
-    let encoded = encode_examples(runtime, examples, limit, "evaluate")?;
+    // Its passes hand the model no image features, so examples naming
+    // images are refused rather than read as text.
+    let encoded = encode_examples(runtime, examples, limit, "evaluate", false, ReasoningLoss::Keep)?;
     let skipped_long = examples.examples.len() - encoded.len();
 
-    let lengths: Vec<usize> = encoded.iter().map(|(_, ids, _)| ids.len()).collect();
+    let lengths: Vec<usize> = encoded.iter().map(|(_, ids, _, _)| ids.len()).collect();
     let order: Vec<usize> = (0..encoded.len()).collect();
     // Each example's negative log-likelihood, kept beside its entry so the
     // corpus total can be summed in the operator's order rather than in
@@ -221,11 +226,14 @@ pub fn evaluate(
             })
             .map_err(|error| score_failed("the examples", error))?;
             for (position, &slot) in forward.iter().enumerate() {
-                let (index, ids, boundary) = &encoded[slot];
-                let log_likelihood = sequence_logprob(&read[position], ids, *boundary, device)
+                let (index, ids, boundary, targets) = &encoded[slot];
+                let log_likelihood = targeted_logprob(&read[position], ids, *boundary, targets.as_deref(), device)
                     .and_then(|total| Ok(total.to_scalar::<f32>()? as f64))
                     .map_err(|error| score_failed(&format!("example {index}"), error))?;
-                let tokens = ids.len() - boundary;
+                let tokens = targets
+                    .as_ref()
+                    // fallback: an example with no target flags scores every token past its boundary.
+                    .map_or(ids.len() - boundary, |flags| flags.iter().filter(|&&target| target).count());
                 let loss = -log_likelihood / tokens as f64;
                 let number = index + 1;
                 workflow::progress(format!(

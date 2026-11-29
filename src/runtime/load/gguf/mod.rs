@@ -22,7 +22,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device, Shape, Tensor, quantized::gguf_file};
 use candle_nn::{Init, var_builder::SimpleBackend};
 

@@ -10,7 +10,7 @@ import plan's requirement number it was first listed under, and an answer to
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/sources.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -41,6 +41,17 @@ Started through: `ster sources`, `ster sources discover`, `ster sources share`. 
 - **Fix:** name it {name}: `ster sources discover {name} --path {path}`
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/sources/discover.sh::an_adapter_named_by_its_requirement_number_is_refused_naming_its_name`
+
+<a id="ster-sources-sources-adapter-renamed"></a>
+
+### `ster.sources.sources-adapter-renamed`
+
+- **What failed:** discovering {path} as {adapter}
+- **Cause:** {adapter} is the import plan's requirement number of an adapter, and ster's adapters are named, not numbered
+- **Observed state shown:** {number} stands for the adapter named {name}
+- **Fix:** name it {name}: `ster sources discover {name} --path {path}`
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/sources/sources.sh::an_adapter_named_by_its_requirement_number_is_refused_naming_its_name`
 
 <a id="ster-sources-sources-share-unkept"></a>
 

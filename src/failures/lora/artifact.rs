@@ -9,7 +9,7 @@ use super::DOCS;
 use crate::failures::file::FILE;
 
 /// What an adapter's sidecar is, for the `ster.file` refusals that name it.
-pub const SIDECAR_FORM: &str = "the JSON sidecar a `ster tune` command writes beside the adapter's .safetensors file";
+pub const SIDECAR_FORM: &str = concat!("the JSON sidecar a `", crate::own_program!(), " tune` command writes beside the adapter's .safetensors file");
 
 pub static ADAPTER_MISSING: Cause = Cause {
     id: "adapter-missing",
@@ -19,7 +19,7 @@ pub static ADAPTER_MISSING: Cause = Cause {
     failed: "reading adapter {path}",
     cause: "no file is there: nothing at {path} is the adapter named",
     observed: "path: {path} ({state}); its directory {parent}",
-    remedy: "name the .safetensors file a ster tune command wrote, with its .json sidecar beside it; `ls -ln {parent}` shows what that directory holds",
+    remedy: concat!("name the .safetensors file a ", crate::own_program!(), " tune command wrote, with its .json sidecar beside it; `ls -ln {parent}` shows what that directory holds"),
     test: "tests/tuning/runs/adapters.sh::a_missing_adapter_is_refused",
 };
 
@@ -53,9 +53,9 @@ pub static SCHEMA_UNSUPPORTED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking the adapter artifact",
-    cause: "adapter artifact schema {schema} is unsupported; this Ster build reads schema {supported}",
+    cause: concat!("adapter artifact schema {schema} is unsupported; this ", crate::own_name!(), " build reads schema {supported}"),
     observed: "schema_version: {schema}",
-    remedy: "read it with the Ster release that wrote it, or train the adapter again with this one",
+    remedy: concat!("read it with the ", crate::own_name!(), " release that wrote it, or train the adapter again with this one"),
     test: "tests/tuning/runs/adapters.sh::a_sidecar_of_another_schema_is_refused",
 };
 
@@ -65,14 +65,14 @@ pub static PRODUCT_FOREIGN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking the adapter artifact",
-    cause: "adapter artifact belongs to product {product}, not Ster",
+    cause: concat!("adapter artifact belongs to product {product}, not ", crate::own_name!()),
     observed: "product: {product}",
-    remedy: "read it with the product that wrote it; Ster reads the adapters ster tune writes",
+    remedy: concat!("read it with the product that wrote it; ", crate::own_name!(), " reads the adapters ", crate::own_program!(), " tune writes"),
     test: "tests/tuning/runs/adapters.sh::a_sidecar_of_another_product_is_refused",
 };
 
 /// What every sidecar declaration refusal tells its reader to do.
-const DECLARED_REMEDY: &str = "use the sidecar the ster tune command wrote beside these weights, unedited (a sidecar is plain JSON; compare it with the one a fresh `ster tune sft` writes), or train the adapter again";
+const DECLARED_REMEDY: &str = concat!("use the sidecar the ", crate::own_program!(), " tune command wrote beside these weights, unedited (a sidecar is plain JSON; compare it with the one a fresh `", crate::own_program!(), " tune sft` writes), or train the adapter again");
 
 pub static RANK_ZERO: Cause = Cause {
     id: "rank-zero",
@@ -80,7 +80,7 @@ pub static RANK_ZERO: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking the adapter artifact",
-    cause: "the sidecar declares rank 0, and an adapter of rank 0 stores no update: every factor pair is zero columns wide, which no Ster trainer writes",
+    cause: concat!("the sidecar declares rank 0, and an adapter of rank 0 stores no update: every factor pair is zero columns wide, which no ", crate::own_name!(), " trainer writes"),
     observed: "rank: 0",
     remedy: DECLARED_REMEDY,
     test: "tests/tuning/scales/sidecar.sh::a_sidecar_declaring_rank_zero_is_refused",
@@ -166,7 +166,7 @@ pub static TENSOR_ABSENT: Cause = Cause {
     failed: "checking the adapter artifact",
     cause: "adapter artifact is missing tensor {name}, which its sidecar's targets and layers need",
     observed: "missing: {name}",
-    remedy: "use the weights and the sidecar a ster tune command wrote together",
+    remedy: concat!("use the weights and the sidecar a ", crate::own_program!(), " tune command wrote together"),
     test: "tests/tuning/runs/adapters.sh::a_sidecar_naming_a_layer_the_weights_lack_is_refused",
 };
 
@@ -178,7 +178,7 @@ pub static TENSOR_SHAPE: Cause = Cause {
     failed: "checking the adapter artifact",
     cause: "adapter tensor {name} has {found}, expected {expected}",
     observed: "{name}: {shape}",
-    remedy: "use the weights and the sidecar a ster tune command wrote together, for the model it was trained on",
+    remedy: concat!("use the weights and the sidecar a ", crate::own_program!(), " tune command wrote together, for the model it was trained on"),
     test: "tests/tuning/runs/adapters.sh::a_sidecar_of_another_rank_is_refused",
 };
 
@@ -202,7 +202,7 @@ pub static HEAD_MISSING: Cause = Cause {
     failed: "checking the adapter artifact",
     cause: "reward artifact is missing tensor reward.head, which is the head it exists to carry",
     observed: "kind: reward, tensors: {count}",
-    remedy: "use the weights ster tune reward wrote beside this sidecar",
+    remedy: concat!("use the weights ", crate::own_program!(), " tune reward wrote beside this sidecar"),
     test: "tests/tuning/runs/adapters.sh::a_reward_sidecar_without_its_head_is_refused",
 };
 
@@ -214,7 +214,7 @@ pub static HEAD_UNEXPECTED: Cause = Cause {
     failed: "checking the adapter artifact",
     cause: "adapter artifact carries a reward.head tensor but declares kind adapter",
     observed: "kind: adapter, with reward.head of shape {shape} among {count} tensors; trained for {model}",
-    remedy: "use the sidecar ster tune reward wrote beside these weights",
+    remedy: concat!("use the sidecar ", crate::own_program!(), " tune reward wrote beside these weights"),
     test: "tests/tuning/runs/adapters.sh::an_adapter_sidecar_over_reward_weights_is_refused",
 };
 
@@ -233,7 +233,7 @@ pub static WIDTH_UNFIT: Cause = Cause {
 /// Reading, checking and writing one adapter artifact.
 pub static ARTIFACT: Operation = Operation {
     id: "ster.lora.artifact",
-    entries: &["ster tune inspect", "ster request tune/inspect"],
+    entries: &[concat!(crate::own_program!(), " tune inspect"), concat!(crate::own_program!(), " request tune/inspect")],
     uses: &[&FILE],
     summary: "read a LoRA adapter's safetensors weights and JSON sidecar, check every tensor the sidecar declares is there, shaped and finite, and write one back",
     docs: DOCS,

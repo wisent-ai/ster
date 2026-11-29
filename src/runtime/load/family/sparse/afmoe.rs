@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertGroups, ExpertLayout, GateFunction, Names, QueryKeyNorm, Scoring,
@@ -60,7 +62,7 @@ pub(in crate::runtime::load::family) fn afmoe(
             Unimplemented,
             in raw,
             ["score_func"],
-            "{} declares score_func {other:?}; Ster implements sigmoid and softmax expert scores",
+            "{} declares score_func {other:?}; {NAME} implements sigmoid and softmax expert scores",
             path.display()
         ),
     };

@@ -197,6 +197,7 @@ fn clamp_half(hidden: Tensor) -> candle_core::Result<Tensor> {
     }
     // T5Block uses this published margin below the dtype's largest finite value.
     // https://github.com/huggingface/transformers/blob/v4.23.1/src/transformers/models/t5/modeling_t5.py
-    let bound = half::f16::MAX.to_f64() - 1000.0;
+    // binary16's largest finite value: (2 - 2^-10) * 2^15.
+    let bound = 65504.0 - 1000.0;
     hidden.clamp(-bound, bound)
 }

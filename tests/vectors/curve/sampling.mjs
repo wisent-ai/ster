@@ -73,7 +73,7 @@ await qualify('vectors/curve', async run => {
     await run.cli([...common, '--holdout', holdout.rawJSON, '--sizes', allPairs.rawJSON], FAILURE);
     await run.api('vector/curve', { ...request, sizes: [allPairs] }, FAILURE);
     // Exact excluded fraction endpoints in the native split contract:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+    // https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
     for (const boundary of [0, 1]) {
         await run.cli([...common, '--holdout', String(boundary), ...sizeFlags], FAILURE);
         await run.api('vector/curve', { ...request, holdout: nativeInteger(String(boundary)) }, FAILURE);

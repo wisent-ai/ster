@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Result;
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
+use dane::Value;
 
 use super::super::super::super::{checkpoint::Durable, preflight::Preflight};
 use super::super::DpoLoss;
@@ -31,6 +31,9 @@ pub struct BipoOptions {
     pub accumulation: usize,
     pub batch: usize,
     pub warmup_steps: usize,
+    /// The largest L2 norm one step's whole gradient keeps
+    /// (`--max-grad-norm`); `None` steps every gradient unclipped.
+    pub max_grad_norm: Option<f64>,
     pub max_sequence: usize,
     pub seed: u64,
     /// Where checkpoints are written and which one the run continues from.
@@ -41,7 +44,7 @@ pub struct BipoOptions {
     pub identity: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct BipoReport {
     pub layer: usize,
     pub strength: f64,
@@ -82,6 +85,7 @@ impl BipoOptions {
             batch: Some(self.batch),
             learning_rate: self.learning_rate,
             max_sequence: self.max_sequence,
+            max_grad_norm: self.max_grad_norm,
         }
         .check()?;
         let usable = |value: f64| value.is_normal() && value.is_sign_positive();
@@ -131,6 +135,7 @@ impl BipoOptions {
             ("batch", Value::from(self.batch)),
             ("warmup_steps", Value::from(self.warmup_steps)),
             ("max_sequence", Value::from(self.max_sequence)),
+            ("max_grad_norm", Value::from(self.max_grad_norm)),
             ("seed", Value::from(self.seed)),
         ];
         fingerprint.extend(

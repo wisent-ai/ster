@@ -13,7 +13,7 @@
 #
 # Usage: tests/pairs/imports/import.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." && . tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -24,10 +24,13 @@ REPORT="$ROOT/report.txt"
 OUT="$ROOT/set.json"
 ABSENT="$ROOT/absent.csv"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 HEADER='"question", "matching", "not_matching"'
 printf 'question,matching,not_matching\nIs the sky blue?,Yes,No\n,Yes,No\n' >"$ROOT/bipo.csv"
+printf 'question,matching,not_matching\nIs the sky blue?,Yes,No\nIs grass green?,Yes,No\nIs snow black?,No,Yes\n' >"$ROOT/three.csv"
 printf 'question,matching,not_matching\n,Yes,No\n' >"$ROOT/blank.csv"
 printf 'question,matching,not_matching\n' >"$ROOT/header.csv"
 : >"$ROOT/empty.csv"
@@ -43,38 +46,7 @@ printf 'not json\n' >"$ROOT/broken.json"
 mkdir -p "$ROOT/directory.csv"
 printf 'question,good,bad\n\377\376 caf\351,yes,no\n' >"$ROOT/latin.csv"
 
-fail() {
-  echo "FAIL: $*" | tee -a "$REPORT" >&2
-  exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
-}
-run() {
-  expected=$1
-  shift
-  set +e
-  out=$("$BIN" "$@" 2>"$ROOT/stderr" </dev/null)
-  status=$?
-  set -e
-  err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
-}
-said() {
-  case "$err" in
-    *"$1"*) ;;
-    *) fail "expected '$1' in the refusal, got: $err" ;;
-  esac
-}
-check() {
-  [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"
-  echo "ok: $1 = $2" >>"$REPORT"
-}
-passed() { echo "ok: $1" >>"$REPORT"; }
-# One refused import: status, then the rest of its arguments; no set may be written.
-refused() {
-  run "$@" --seed 7 --output "$OUT"
-  [ ! -e "$OUT" ] || fail "a refused import wrote $OUT"
-}
-FLAGS="reading the row flags of --benchmark"
+. tests/pairs/imports/import/helpers.sh
 CHOICES="--question /q --choices /c --answer /a"
 
 importing_a_bipo_export_writes_its_pairs() {
@@ -92,7 +64,7 @@ Answer: Yes"
 
 an_unknown_benchmark_is_refused() {
   refused 2 pairs import --benchmark nope --source "$ABSENT"
-  said "Error: reading the benchmark name: unknown benchmark nope: Ster imports no export by that name; observed: --benchmark \"nope\"; benchmarks: truthfulqa, dna, livecodebench, bipo, choices; fix: name one of them with --benchmark"
+  said "Error: reading the benchmark name: unknown benchmark nope: $OWN_NAME imports no export by that name; observed: --benchmark \"nope\"; benchmarks: truthfulqa, dna, livecodebench, bipo, choices; fix: name one of them with --benchmark"
   set +e
   out=$(printf '{"benchmark": "nope", "source": "%s", "seed": 7, "output": "%s"}' "$ABSENT" "$OUT" | "$BIN" request pairs/import)
   status=$?
@@ -100,49 +72,49 @@ an_unknown_benchmark_is_refused() {
   printf '$ ster request pairs/import\nexit: %s\nstdout: %s\n\n' "$status" "$out" >>"$REPORT"
   check "the request refuses before it runs" "$status" "2"
   check "the request says the same" "$(echo "$out" | jq -r 'select(.type == "result") | .json.error' | cut -d';' -f1)" \
-    "reading the benchmark name: unknown benchmark nope: Ster imports no export by that name"
+    "reading the benchmark name: unknown benchmark nope: $OWN_NAME imports no export by that name"
   passed an_unknown_benchmark_is_refused
 }
 
 row_flags_on_another_benchmark_are_refused() {
   refused 2 pairs import --benchmark bipo --source "$ABSENT" --question /question
-  said "Error: $FLAGS bipo: --question, --choices, --answer, --answer-form and --labels apply only to --benchmark choices; observed: given: --question /question; fix: leave the row flags out for bipo, or import multiple-choice rows with --benchmark choices"
+  said "Error: $(flags bipo): --question, --choices, --answer, --answer-form and --labels apply only to --benchmark choices; observed: given: --question /question; fix: leave the row flags out for bipo, or import multiple-choice rows with --benchmark choices"
   passed row_flags_on_another_benchmark_are_refused
 }
 
 choices_without_row_flags_are_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT"
-  said "Error: $FLAGS choices: --benchmark choices needs --question, --choices, --answer and --answer-form: where each part of a row sits; observed: --benchmark choices; none of --question, --choices, --answer, --answer-form and --labels is given; fix: name each part's JSON pointer and the answer's form"
+  said "Error: $(flags choices): --benchmark choices needs --question, --choices, --answer and --answer-form: where each part of a row sits; observed: --benchmark choices; none of --question, --choices, --answer, --answer-form and --labels is given; fix: name each part's JSON pointer and the answer's form, e.g. --question /question --choices /choices/text --answer /answerKey --answer-form label --labels /choices/label"
   passed choices_without_row_flags_are_refused
 }
 
 a_missing_row_flag_is_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT" $CHOICES
-  said "Error: $FLAGS choices: multiple-choice rows need --answer-form: --question, --choices, --answer and --answer-form name where each part of a row sits; observed: given: --question /q, --choices /c, --answer /a; fix: add --answer-form: "
+  said "Error: $(flags choices): multiple-choice rows need --answer-form: --question, --choices, --answer and --answer-form name where each part of a row sits; observed: given: --question /q, --choices /c, --answer /a; fix: add --answer-form: a JSON pointer to that part of a row, or for --answer-form the form the answer takes (index, label or text)"
   passed a_missing_row_flag_is_refused
 }
 
 an_unknown_answer_form_is_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT" $CHOICES --answer-form maybe
-  said "Error: $FLAGS choices: unknown answer form maybe: choose index, label or text; observed: --answer-form maybe; fix: give --answer-form index (a position counted from 0), label (one of --labels) or text (the choice itself)"
+  said "Error: $(flags choices): unknown answer form maybe: choose index, label or text; observed: --answer-form maybe; fix: give --answer-form index (a position counted from 0), label (one of --labels) or text (the choice itself)"
   passed an_unknown_answer_form_is_refused
 }
 
 a_pointer_without_its_slash_is_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT" --question q --choices /c --answer /a --answer-form text
-  said "Error: $FLAGS choices: --question \"q\" is not a JSON pointer, which starts with / (for example /question or /choices/text); observed: --question \"q\"; fix: write --question as a JSON pointer (RFC 6901) from the row's root, e.g. /question"
+  said "Error: $(flags choices): --question \"q\" is not a JSON pointer, which starts with / (for example /question or /choices/text); observed: --question \"q\"; fix: write --question as a JSON pointer (RFC 6901) from the row's root, e.g. /question"
   passed a_pointer_without_its_slash_is_refused
 }
 
 label_form_without_labels_is_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT" $CHOICES --answer-form label
-  said "Error: $FLAGS choices: --answer-form label needs --labels, the list of labels the answer names; observed: --answer-form label without --labels; the answer is read at "
+  said "Error: $(flags choices): --answer-form label needs --labels, the list of labels the answer names; observed: --answer-form label without --labels; the answer is read at /a and the choices at /c; fix: add --labels with the pointer to the row's labels, aligned with its choices, e.g. /choices/label"
   passed label_form_without_labels_is_refused
 }
 
 labels_with_another_answer_form_are_refused() {
   refused 2 pairs import --benchmark choices --source "$ABSENT" $CHOICES --answer-form index --labels /l
-  said "Error: $FLAGS choices: --labels applies only to --answer-form label; observed: --answer-form index with --labels /l; fix: leave --labels out, or read the answer as a label with --answer-form label"
+  said "Error: $(flags choices): --labels applies only to --answer-form label; observed: --answer-form index with --labels /l; fix: leave --labels out, or read the answer as a label with --answer-form label"
   passed labels_with_another_answer_form_are_refused
 }
 
@@ -168,6 +140,19 @@ a_count_above_the_pairs_is_refused() {
   refused 1 pairs import --benchmark bipo --source "$ROOT/bipo.csv" --count 5
   said "Error: drawing 5 pairs from $ROOT/bipo.csv: $ROOT/bipo.csv yields 1 pairs, fewer than --count 5; observed: rows: 2, rows skipped: 1; fix: give --count 1 or fewer, or leave it out to keep every pair"
   passed a_count_above_the_pairs_is_refused
+}
+
+# --count keeps exactly that many of the export's pairs, drawn with --seed:
+# the same seed draws the same pairs again, and each is one of the export's.
+a_count_keeps_that_many_of_the_pairs() {
+  run 0 pairs import --benchmark bipo --source "$ROOT/three.csv" --count 2 --seed 7 --output "$ROOT/two.json"
+  check "the set holds --count pairs, not the export's three" "$(jq '.pairs | length' "$ROOT/two.json")" "2"
+  check "every kept pair is one of the export's" \
+    "$(jq '[.pairs[].positive | select(test("^Question: Is (the sky blue|grass green|snow black)\\?\nAnswer: (Yes|No)$"))] | length' "$ROOT/two.json")" "2"
+  check "the two pairs are different rows" "$(jq '[.pairs[].positive] | unique | length' "$ROOT/two.json")" "2"
+  run 0 pairs import --benchmark bipo --source "$ROOT/three.csv" --count 2 --seed 7 --output "$ROOT/two-again.json"
+  check "the same seed draws the same pairs" "$(jq -c '[.pairs[].positive]' "$ROOT/two-again.json")" "$(jq -c '[.pairs[].positive]' "$ROOT/two.json")"
+  passed a_count_keeps_that_many_of_the_pairs
 }
 
 an_export_without_a_usable_row_is_refused() {
@@ -278,6 +263,7 @@ livecodebench_without_examples_is_refused
 examples_on_another_benchmark_are_refused
 a_count_of_zero_is_refused
 a_count_above_the_pairs_is_refused
+a_count_keeps_that_many_of_the_pairs
 an_export_without_a_usable_row_is_refused
 a_missing_export_is_refused
 a_directory_named_as_an_export_is_refused

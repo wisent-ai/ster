@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use dane::{FromData, ToData};
+use dane::Value;
 
 use super::super::super::{checkpoint::Durable, preflight::Preflight};
 use crate::lora;
@@ -21,6 +21,9 @@ pub struct DecideOptions {
     /// Rows folded into one forward pass.
     pub batch: usize,
     pub warmup_steps: usize,
+    /// The largest L2 norm one step's whole gradient keeps
+    /// (`--max-grad-norm`); `None` steps every gradient unclipped.
+    pub max_grad_norm: Option<f64>,
     pub max_sequence: usize,
     /// Option orders per question: `0` for every cyclic shift.
     pub permutations: usize,
@@ -33,7 +36,7 @@ pub struct DecideOptions {
     pub identity: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct DecideReport {
     pub examples: usize,
     /// Labelled questions across the examples.
@@ -66,7 +69,7 @@ pub struct DecideReport {
 }
 
 /// What the loop keeps for its report, and what a checkpoint carries of it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, ToData, FromData)]
 pub(super) struct Running {
     pub first_loss: Option<f32>,
     pub final_loss: Option<f32>,
@@ -80,8 +83,11 @@ pub(super) struct Running {
 impl DecideOptions {
     /// Refuses the settings no decision training run can train with, before
     /// any model or data is read.
-    pub fn check(&self) -> anyhow::Result<()> {
-        self.spec.check()?;
+    pub fn check(&self) -> wisent_errors::Fallible<()> {
+        // A full-parameter run creates no adapter, so its spec names none.
+        if !self.durable.full {
+            self.spec.check()?;
+        }
         self.preflight().check()
     }
 
@@ -97,6 +103,7 @@ impl DecideOptions {
             batch: Some(self.batch),
             learning_rate: self.learning_rate,
             max_sequence: self.max_sequence,
+            max_grad_norm: self.max_grad_norm,
         }
     }
 
@@ -122,6 +129,7 @@ impl DecideOptions {
             ("batch", Value::from(self.batch)),
             ("warmup_steps", Value::from(self.warmup_steps)),
             ("max_sequence", Value::from(self.max_sequence)),
+            ("max_grad_norm", Value::from(self.max_grad_norm)),
             ("permutations", Value::from(self.permutations)),
             ("seed", Value::from(self.seed)),
         ];
@@ -130,6 +138,12 @@ impl DecideOptions {
                 .into_iter()
                 .map(|(field, value)| (field.to_owned(), value)),
         );
+        self.spec.note_variant(&mut fingerprint);
+        // Only a run that trains the image path states it, so a text run's
+        // checkpoints resume as they did.
+        if let Some(vision) = self.spec.vision {
+            fingerprint.insert("train_vision".to_owned(), Value::from(vision.name()));
+        }
         fingerprint
     }
 }

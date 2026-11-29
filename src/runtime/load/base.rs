@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, path::PathBuf};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
 use candle_transformers::models::llama::Config;
@@ -13,11 +13,11 @@ use crate::{
     chat,
     failures::{file, model::weights as causes, refuse, refuse_from},
     lora,
-    model::{Architecture, Network, SteeringLlama, StoredNames},
+    model::{Architecture, Network, SteeringLlama, StoredNames, Vision, vision},
     runtime::{DeviceChoice, Runtime, device::Precision},
 };
 
-use super::{Checkpoint, Layout, gguf, hy_v4};
+use super::{Checkpoint, Layout, gguf, hy_v4, quantized::{Dequantizing, Quantization}};
 
 /// Everything the three loaders share, held between resolving the checkpoint
 /// and mapping its weights.
@@ -34,11 +34,17 @@ pub(super) struct BaseLoad {
     pub(super) layout: Layout,
     pub(super) revision: Option<String>,
     pub(super) eos_tokens: BTreeSet<u32>,
-    pub(super) chat: std::result::Result<Option<chat::Template>, anyhow::Error>,
+    pub(super) chat: std::result::Result<Option<chat::Template>, wisent_errors::Fault>,
     pub(super) device: Device,
     pub(super) dtype: DType,
     pub(super) precision: Precision,
     pub(super) param_dtype: DType,
+    /// The vision tower's settings and preprocessing, when the config
+    /// states `vision_config` (docs/guide/models/vision.md).
+    pub(super) vision: Option<(vision::Spec, vision::preprocess::Processor)>,
+    /// How the weights are quantized, when the config states it; they are
+    /// dequantized as they are mapped.
+    pub(super) quantization: Option<Quantization>,
 }
 
 impl BaseLoad {
@@ -48,13 +54,25 @@ impl BaseLoad {
         device: DeviceChoice,
         precision: Precision,
     ) -> Result<Self> {
+        Self::from_source(Checkpoint::resolve(model, revision)?, model, device, precision)
+    }
+
+    /// The same, for a checkpoint already resolved.
+    pub(super) fn from_source(
+        source: Checkpoint,
+        model: &str,
+        device: DeviceChoice,
+        precision: Precision,
+    ) -> Result<Self> {
         let device = device.resolve()?;
         let dtype = precision.dtype(&device, model)?;
         // Never the base dtype. Everything this run creates and steps stays in
         // single precision whatever the frozen weights are mapped at.
         let param_dtype = DType::F32;
-        let source = Checkpoint::resolve(model, revision)?;
         let (config, architecture, eos_tokens) = source.decoder_config()?;
+        let vision = source.vision(&config)?;
+        let (raw, _) = super::config::read(&source.config, source.layout)?;
+        let quantization = Quantization::read(&raw, &source.config)?;
         // A template that does not compile is kept as its refusal, raised
         // only by a run that asks for the template.
         let chat = source.chat();
@@ -75,6 +93,8 @@ impl BaseLoad {
             dtype,
             precision,
             param_dtype,
+            vision,
+            quantization,
         })
     }
 
@@ -105,7 +125,25 @@ impl BaseLoad {
                     self.device.clone(),
                 )
             }
+            Layout::Transformers if self.quantization.is_some() => {
+                let quantization = self.quantization.expect("the arm is taken only with a quantization");
+                // SAFETY: as for unquantized safetensors below: mapped
+                // read-only, and sound while nothing truncates or rewrites
+                // the files.
+                let dequantizing = unsafe { Dequantizing::open(&self.weights, quantization) }
+                    .map_err(|error| self.unmappable(error))?;
+                VarBuilder::from_backend(Box::new(dequantizing), self.dtype, self.device.clone())
+            }
             Layout::Transformers | Layout::Mistral => {
+                // SAFETY: the safetensors files are mapped read-only and their
+                // bytes are read as tensors for as long as the builder lives.
+                // That is sound only while no process truncates or rewrites
+                // them: a Hub download is a content-addressed blob in the
+                // cache that nothing writes once it is complete, and a local
+                // directory is the user's to leave alone while Ster runs.
+                // This process only reads them. A file cut short under the
+                // mapping ends the process with SIGBUS; one rewritten in place
+                // gives the model whatever bytes are there now.
                 let mapped = unsafe {
                     VarBuilder::from_mmaped_safetensors(&self.weights, self.dtype, &self.device)
                 }
@@ -159,7 +197,7 @@ impl BaseLoad {
     /// The refusal of safetensors weights that cannot be mapped: the file
     /// Candle names unreadable or not safetensors (the `ster.file` layer's
     /// cause), or the mapping the system refused.
-    pub(super) fn unmappable(&self, error: candle_core::Error) -> anyhow::Error {
+    pub(super) fn unmappable(&self, error: candle_core::Error) -> wisent_errors::Fault {
         if let Some(path) = mapped_path(&error) {
             return match file::tensors::io(&error) {
                 Some(io) => file::read::refusal("a weight file", path, io),
@@ -180,20 +218,47 @@ impl BaseLoad {
 
     /// The decoder built from the mapped weights with `adapters` attached;
     /// a tensor the config sizes otherwise than the checkpoint stores it is
-    /// refused naming both shapes.
+    /// refused naming both shapes. At a quantized precision every projection
+    /// weight is quantized as it is read (`crate::model::quantized_weights`),
+    /// and how many were, and kept, is said.
     pub(super) fn decoder(&self, model: &str, adapters: lora::Adapters) -> Result<SteeringLlama> {
         let builder = self.builder()?;
-        SteeringLlama::load_with_adapters(
+        let (builder, quantized) = match self.precision.quantized() {
+            Some(format) => {
+                let (builder, counted) = crate::model::quantized_weights::builder(builder, format, &self.architecture);
+                (builder, Some(counted))
+            }
+            None => (builder, None),
+        };
+        let decoder = SteeringLlama::load_with_adapters(
             builder,
             self.config.clone(),
             self.architecture.clone(),
             adapters,
         )
-        .map_err(|error| crate::failures::model::weights_unfit(model, error))
+        .map_err(|error| crate::failures::model::weights_unfit(model, error))?;
+        if let Some(counted) = quantized {
+            let (held, kept) = counted.counts();
+            crate::workflow::progress(format!(
+                "{model}: {held} projection weights held at {}, {kept} kept at f32 for a row that is not whole blocks",
+                self.precision.name()
+            ));
+        }
+        Ok(decoder)
     }
 
-    pub(super) fn finish(self, model_id: &str, model: SteeringLlama) -> Runtime {
-        Runtime {
+    /// The run over `model`, with the vision tower and projector mapped
+    /// from the same weights when the checkpoint states them, and every
+    /// vision adapter `model`'s adapters hold placed beside them.
+    pub(super) fn finish(self, model_id: &str, model: SteeringLlama) -> Result<Runtime> {
+        let vision = match &self.vision {
+            Some((spec, processor)) => Some(
+                Vision::load(spec.clone(), processor.clone(), &self.builder()?, model.adapters())
+                    .map_err(|error| crate::failures::model::weights_unfit(model_id, error))?,
+            ),
+            None => None,
+        };
+        Ok(Runtime {
             model_id: model_id.to_owned(),
             revision: self.revision,
             tokenizer: self.tokenizer,
@@ -203,9 +268,13 @@ impl BaseLoad {
             precision: self.precision,
             param_dtype: self.param_dtype,
             eos_tokens: self.eos_tokens,
+            weights: self.weights,
             chat: self.chat,
+            vision,
             chat_status: chat::Status::Off,
-        }
+            trains_base: false,
+            tokens: std::sync::OnceLock::new(),
+        })
     }
 }
 

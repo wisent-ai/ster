@@ -65,7 +65,7 @@ pub static GGUF_TENSOR_UNREADABLE: Cause = Cause {
     cause: "the file lists tensor {tensor} and its bytes cannot be read: the file ends before the tensor's offset, or stores it in a quantization Candle does not dequantize",
     observed: "path: {path} ({state}); asked for as {name}; the reader answered: {error}",
     remedy: "fetch the complete .gguf file again; a file whose quantization Candle does not read is published in another one beside it",
-    test: "tests/models/loading/load.sh::a_gguf_tensor_that_cannot_be_read_is_refused",
+    test: "tests/models/weights.sh::a_gguf_tensor_that_cannot_be_read_is_refused",
 };
 
 pub static SAFETENSORS_UNMAPPABLE: Cause = Cause {
@@ -113,7 +113,7 @@ pub static WEIGHTS_UNBUILT: Cause = Cause {
     cause: "the shapes fit, and the device did not build the decoder from them: it has no memory left for the weights, or does not compute in their dtype",
     observed: "{shapes}; Candle answered: {error}",
     remedy: "load at a smaller --precision, on `--device cpu`, or a smaller checkpoint",
-    test: "tests/models/loading/load.sh::weights_the_device_does_not_take_are_refused",
+    test: "tests/models/weights.sh::weights_the_device_does_not_take_are_refused",
 };
 
 pub static ARTIFACT_KIND: Cause = Cause {
@@ -124,7 +124,7 @@ pub static ARTIFACT_KIND: Cause = Cause {
     failed: "attaching artifact {path} to {model}",
     cause: "adapter artifact is a {found}, not a {wanted}",
     observed: "kind: {kind}",
-    remedy: "attach a {wanted} artifact here: `ster tune inspect {path}` prints an artifact's kind",
+    remedy: concat!("attach a {wanted} artifact here: `", crate::own_program!(), " tune inspect {path}` prints an artifact's kind"),
     test: "tests/models/loading/adapter.sh::a_reward_model_given_as_a_generation_adapter_is_refused",
 };
 
@@ -180,7 +180,7 @@ pub static LOAD: Operation = Operation {
     uses: &[
         &DEVICE, &CHECKPOINT, &CONFIG, &TOKENIZER, &WEIGHTS, &ARTIFACT, &LAYERS, &ADAPTERS,
     ],
-    summary: "load a local or Hugging Face checkpoint into Ster's runtime, place fresh LoRA adapters on it or attach a trained LoRA or reward artifact when one is named, refusing adapters its family cannot hold and an artifact trained for another model, width or purpose",
+    summary: concat!("load a local or Hugging Face checkpoint into ", crate::own_name!(), "'s runtime, place fresh LoRA adapters on it or attach a trained LoRA or reward artifact when one is named, refusing adapters its family cannot hold and an artifact trained for another model, width or purpose"),
     docs: LOAD_DOCS,
     warnings: &[],
     causes: &[

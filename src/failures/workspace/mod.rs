@@ -32,7 +32,7 @@ pub static SET: Operation = Operation {
     id: "ster.workspace.set",
     entries: &[],
     uses: &[&STORE],
-    summary: "find an imported pair set by the id `ster workspace show` prints",
+    summary: concat!("find an imported pair set by the id `", crate::own_program!(), " workspace show` prints"),
     docs: DOCS,
     warnings: &[],
     causes: &[&store::SET_UNKNOWN],
@@ -42,9 +42,9 @@ pub static SET: Operation = Operation {
 pub static IMPORT: Operation = Operation {
     id: "ster.workspace.import",
     entries: &[
-        "ster workspace import",
-        "ster onboarding --import-pairs",
-        "ster request workspace/import",
+        concat!(crate::own_program!(), " workspace import"),
+        concat!(crate::own_program!(), " onboarding --import-pairs"),
+        concat!(crate::own_program!(), " request workspace/import"),
     ],
     uses: &[&FILE, &STORE],
     summary: "validate a pair-set file, copy it into the workspace under its id, and make it the active set; a repeat of the same content is the same import",
@@ -66,7 +66,7 @@ pub static IMPORT: Operation = Operation {
 /// Printing the imported sets and the active one.
 pub static SHOW: Operation = Operation {
     id: "ster.workspace.show",
-    entries: &["ster workspace show", "ster request workspace/show"],
+    entries: &[concat!(crate::own_program!(), " workspace show"), concat!(crate::own_program!(), " request workspace/show")],
     uses: &[&STORE],
     summary: "print every imported pair set and which one is active",
     docs: DOCS,
@@ -77,7 +77,7 @@ pub static SHOW: Operation = Operation {
 /// Making an imported set the active one.
 pub static SELECT: Operation = Operation {
     id: "ster.workspace.select",
-    entries: &["ster workspace select", "ster request workspace/select"],
+    entries: &[concat!(crate::own_program!(), " workspace select"), concat!(crate::own_program!(), " request workspace/select")],
     uses: &[&SET, &STORE],
     summary: "make an imported pair set the one every command run without --pairs reads",
     docs: DOCS,
@@ -88,7 +88,7 @@ pub static SELECT: Operation = Operation {
 /// Taking an imported set out and deleting the workspace's copy.
 pub static REMOVE: Operation = Operation {
     id: "ster.workspace.remove",
-    entries: &["ster workspace remove", "ster request workspace/remove"],
+    entries: &[concat!(crate::own_program!(), " workspace remove"), concat!(crate::own_program!(), " request workspace/remove")],
     uses: &[&SET, &STORE, &FILES],
     summary: "delete the workspace's copy of an imported pair set and take it out of the workspace; the source file is not touched",
     docs: DOCS,

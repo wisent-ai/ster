@@ -8,7 +8,7 @@
 #
 # Usage: tests/models/families/tokenizer.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." && . tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -17,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -200,7 +202,7 @@ a_tiktoken_vocabulary_without_its_class_is_refused() {
   glm no-class '{}'
   rm "$COPY/tokenizer_config.json"
   generate 1 "$COPY"
-  said "Error: choosing how to read vocabulary $VOCABULARY: its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so Ster cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer); observed: tokenizer config: absent"
+  said "Error: choosing how to read vocabulary $VOCABULARY: its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so $OWN_NAME cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer); observed: tokenizer config: absent"
   passed a_tiktoken_vocabulary_without_its_class_is_refused
 }
 

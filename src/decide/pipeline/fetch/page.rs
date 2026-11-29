@@ -1,8 +1,8 @@
 //! One page of the datasets server's rows route: asking for it, reading it,
 //! and the class names its feature list gives the label column.
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use super::{FetchOptions, ROWS_URL};
 use crate::{
@@ -63,7 +63,7 @@ pub(super) fn read_page(
             let body = response.into_string().map_err(|error| unread(&code, error))?;
             // The server words its refusal in an `error` field; any other
             // body is shown as it was sent.
-            let said = match serde_json::from_str::<Value>(&body) {
+            let said = match dane::from_str::<Value>(&body) {
                 Ok(Value::Object(fields)) => match fields.get("error") {
                     Some(Value::String(error)) => error.clone(),
                     _ => body,
@@ -102,7 +102,7 @@ pub(super) fn read_page(
         }
     };
     let text = response.into_string().map_err(|error| unread("200", error))?;
-    serde_json::from_str(&text).map_err(|error| {
+    dane::from_str(&text).map_err(|error| {
         refuse(
             &causes::PAGE_NOT_JSON,
             &[
@@ -118,9 +118,12 @@ pub(super) fn read_page(
     })
 }
 
-/// The class names of the label column, from the page's feature list.
-pub(super) fn class_names(page: &Value, options: &FetchOptions) -> Result<Vec<String>> {
-    let label = options.label_field.as_str();
+/// The class names of the label column `label`, from the page's feature list.
+pub(super) fn class_names(
+    page: &Value,
+    options: &FetchOptions,
+    label: &str,
+) -> Result<Vec<String>> {
     let dataset = options.dataset.as_str();
     let Some(features) = page["features"].as_array() else {
         return Err(refuse(

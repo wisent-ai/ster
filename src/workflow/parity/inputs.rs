@@ -5,29 +5,29 @@
 
 use std::{fs, io::ErrorKind, path::Path};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device, Tensor};
-use serde::Deserialize;
+use dane::FromData;
 
 use wisent_errors::Cause;
 
 use crate::failures::{file, refuse, workflow::parity as causes};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(super) struct ParitySet {
     pub(super) records: Vec<ParityInput>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(super) struct ParityInput {
-    #[serde(default)]
+    #[data(default)]
     token_ids: Option<Vec<u32>>,
-    #[serde(default)]
+    #[data(default)]
     token_ids_file: Option<String>,
     pub(super) hidden: String,
-    #[serde(default)]
+    #[data(default)]
     pub(super) tensor: Option<String>,
 }
 
@@ -36,7 +36,7 @@ pub(super) fn read_set(input: &Path) -> Result<ParitySet> {
     let role = "the parity file";
     let bytes = fs::read(input)
         .map_err(|error| file::read::refusal_or(&causes::INPUT_MISSING, role, input, &error))?;
-    let set: ParitySet = serde_json::from_slice(&bytes)
+    let set: ParitySet = dane::from_slice(&bytes)
         .map_err(|error| file::json::refusal(role, causes::FORM, input, &error))?;
     if set.records.is_empty() {
         return Err(refuse(
@@ -70,7 +70,7 @@ pub(super) fn token_ids(
             let bytes = fs::read(&path).map_err(|error| {
                 file::read::refusal_or(&causes::IDS_FILE_MISSING, &role, &path, &error)
             })?;
-            let ids = serde_json::from_slice(&bytes)
+            let ids = dane::from_slice(&bytes)
                 .map_err(|error| file::json::refusal(&role, causes::IDS_FORM, &path, &error))?;
             (ids, format!("tokenIdsFile {}", path.display()))
         }

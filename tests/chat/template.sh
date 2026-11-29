@@ -8,6 +8,7 @@
 # Usage: tests/chat/template.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -16,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -131,7 +134,7 @@ a_template_that_raises_is_refused() {
 a_template_calling_an_unknown_method_is_refused() {
   templated method '.chat_template = "{{ messages[0].content.frobnicate() }}"'
   generate 1 "$COPY"
-  said "rendering 1 turn(s) through the chat template: the template failed to render them: it calls a method or function, or reads a value, that Ster's renderer does not provide"
+  said "rendering 1 turn(s) through the chat template: the template failed to render them: it calls a method or function, or reads a value, that $OWN_NAME's renderer does not provide"
   said "error kind UnknownMethod"
   generate 0 "$COPY" --chat-template off
   passed a_template_calling_an_unknown_method_is_refused
@@ -149,6 +152,28 @@ a_template_that_rewrites_the_prompt_is_refused() {
   passed a_template_that_rewrites_the_prompt_is_refused
 }
 
+# A template that marks only the last turn renders the first assistant turn
+# one way when it closes the conversation and another once more turns
+# follow, so a conversation example cannot be cut into its turns.
+a_template_that_rewrites_earlier_turns_is_refused() {
+  templated last '.chat_template = "{% for message in messages %}{% if loop.last %}answer : {% endif %}{{ message[\"content\"] }} {% endfor %}{% if add_generation_prompt %}answer :{% endif %}"'
+  printf '%s\n' '{"messages": [{"role": "user", "content": "describe the sea ."}, {"role": "assistant", "content": "the sea is calm ."}, {"role": "user", "content": "describe the sky ."}, {"role": "assistant", "content": "the sky is clear ."}]}' >"$ROOT/talk.jsonl"
+  run 1 tune sft --model "$COPY" --examples "$ROOT/talk.jsonl" --output "$ROOT/last/adapter.safetensors" \
+    --rank 2 --alpha 4 --epochs 1 --learning-rate 0.001 --accumulation 1 --warmup-steps 0 \
+    --max-sequence 64 --batch-size 1 --seed 1
+  said "cutting a conversation into its assistant turns: the template renders assistant turn 1 differently once later turns follow it"
+  [ ! -e "$ROOT/last/adapter.safetensors" ] || fail "a refused run wrote an adapter"
+  passed a_template_that_rewrites_earlier_turns_is_refused
+}
+
+an_unknown_reasoning_loss_is_refused() {
+  run 2 tune sft --model "$ROOT/chat" --examples "$ROOT/examples.json" --output "$ROOT/loss/adapter.safetensors" \
+    --rank 2 --alpha 4 --epochs 1 --learning-rate 0.001 --accumulation 1 --warmup-steps 0 \
+    --max-sequence 64 --batch-size 1 --seed 1 --reasoning-loss sometimes
+  said "unknown reasoning loss \"sometimes\"; expected keep or mask"
+  passed an_unknown_reasoning_loss_is_refused
+}
+
 an_unknown_mode_is_refused
 an_unreadable_template_is_refused
 a_template_of_no_known_form_is_refused
@@ -159,6 +184,8 @@ a_template_that_does_not_parse_is_refused
 a_template_that_raises_is_refused
 a_template_calling_an_unknown_method_is_refused
 a_template_that_rewrites_the_prompt_is_refused
+a_template_that_rewrites_earlier_turns_is_refused
+an_unknown_reasoning_loss_is_refused
 
 touch "$ROOT/passed"
 echo "PASS" >>"$REPORT"

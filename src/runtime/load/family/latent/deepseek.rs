@@ -1,6 +1,8 @@
 //! DeepSeek-V2 and V3 and the families that run their latent attention and router.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{Architecture, Names, QueryKeyNorm};
 use crate::runtime::load::family::At;
@@ -50,7 +52,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Incomplete,
                     in raw,
                     ["kv_lora_rank"],
-                    "{} declares no kv_lora_rank; Ster implements {model_type} with its latent attention",
+                    "{} declares no kv_lora_rank; {NAME} implements {model_type} with its latent attention",
                     path.display()
                 );
             }
@@ -131,7 +133,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use super::list;
 
@@ -13,7 +15,7 @@ pub(in crate::runtime::load::family) fn fits(layers: usize, path: &Path) -> Resu
         refused!(
             OutOfRange,
             ["num_hidden_layers" => layers],
-            "{} has {layers} layers with per-layer attention settings; Ster tracks them per layer for at most {} layers",
+            "{} has {layers} layers with per-layer attention settings; {NAME} tracks them per layer for at most {} layers",
             path.display(),
             u128::BITS
         );
@@ -103,7 +105,7 @@ pub(in crate::runtime::load::family) fn windowed_layers(
             other => refused!(
                 Unimplemented,
                 ["layer_types" => Value::from(types)],
-                "{} declares layer {layer} as {other:?}; Ster implements sliding_attention and full_attention{}",
+                "{} declares layer {layer} as {other:?}; {NAME} implements sliding_attention and full_attention{}",
                 path.display(),
                 if chunked {
                     " and chunked_attention"
@@ -146,7 +148,7 @@ pub(in crate::runtime::load::family) fn flagged_layers(
                 Malformed,
                 in raw,
                 [key],
-                "{} marks layer {layer} in {key} as {flag}; Ster reads 0 or 1",
+                "{} marks layer {layer} in {key} as {flag}; {NAME} reads 0 or 1",
                 path.display()
             ),
         }

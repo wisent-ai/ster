@@ -1,7 +1,7 @@
 //! Which decoder family a config names: the families Ster implements and how a
 //! config's `model_type` (or its `architectures` class) picks one.
 
-use serde_json::Value;
+use dane::Value;
 
 mod all;
 mod names;
@@ -161,7 +161,7 @@ impl Family {
     pub(in crate::runtime::load) fn of_architectures(
         raw: &Value,
         path: &std::path::Path,
-    ) -> anyhow::Result<Option<Self>> {
+    ) -> wisent_errors::Fallible<Option<Self>> {
         let Some(names) = super::read::list(raw, "architectures", path)? else {
             return Ok(None);
         };

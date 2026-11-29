@@ -3,65 +3,34 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
+use dane::Value;
 
-use super::super::super::{checkpoint::Durable, preflight::Preflight};
+use super::super::super::{checkpoint::Durable, preflight::Preflight, validation::{Validation, ValidationReport}};
 use super::scoring::Summary;
+use crate::artifact::PairSet;
 use crate::failures::{
     refuse,
-    tune::objectives::{BETA_UNUSABLE, LOSS_UNKNOWN},
+    tune::objectives::{
+        BETA_UNUSABLE, IPO_PROMPT_ABSENT, LOSS_SETTING_MISSING, LOSS_SETTING_UNUSABLE,
+        LOSS_SETTING_UNUSED, LOSS_UNKNOWN,
+    },
 };
 use crate::lora;
 
 /// How direct preference optimization names itself in what it says.
 pub(super) const SUBJECT: &str = "direct preference optimization";
 
-/// Which preference objective the log-ratio margin is fed into.
-///
-/// Both read the same pair set, take the same forward passes, and differ only
-/// in the scalar function applied at the very end, which is why supporting the
-/// second costs one match arm rather than a second trainer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DpoLoss {
-    Dpo,
-    Ipo,
-}
-
-impl DpoLoss {
-    pub fn parse(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "dpo" => Ok(Self::Dpo),
-            "ipo" => Ok(Self::Ipo),
-            _ => Err(refuse(&LOSS_UNKNOWN, &[("value", &format!("{value:?}"))])),
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Dpo => "dpo",
-            Self::Ipo => "ipo",
-        }
-    }
-
-    /// Whether the log-probabilities are divided by the number of tokens they
-    /// sum over.
-    ///
-    /// DPO's derivation is over whole-sequence log-probabilities and length
-    /// enters the objective on purpose. IPO replaces the sigmoid with a squared
-    /// error against a fixed target, and a target that a long sequence reaches
-    /// by length alone is not a preference signal, so IPO scores the mean
-    /// per-token log-probability instead.
-    pub(super) fn length_normalized(self) -> bool {
-        matches!(self, Self::Ipo)
-    }
-}
+pub(super) mod loss;
+use loss::{DpoLoss, LossSettings};
 
 #[derive(Debug, Clone)]
 pub struct DpoOptions {
     pub spec: lora::Spec,
     pub loss: DpoLoss,
+    /// The settings only some losses read.
+    pub settings: LossSettings,
     /// How hard the reference pulls back. Small beta lets the policy move far
     /// from the reference before the loss objects; the 0.1 default is the value
     /// the DPO paper reports across its settings.
@@ -74,6 +43,9 @@ pub struct DpoOptions {
     /// every run recorded before batching existed.
     pub batch: usize,
     pub warmup_steps: usize,
+    /// The largest L2 norm one step's whole gradient keeps
+    /// (`--max-grad-norm`); `None` steps every gradient unclipped.
+    pub max_grad_norm: Option<f64>,
     pub max_sequence: usize,
     pub seed: u64,
     /// Where checkpoints are written and which one the run continues from.
@@ -82,6 +54,9 @@ pub struct DpoOptions {
     /// the digest of the pair set, encoding, precision); a checkpoint of a
     /// run with another fingerprint is refused.
     pub identity: BTreeMap<String, Value>,
+    /// The held-out pairs scored during the run (`--eval-pairs`) and how
+    /// often and to what end, when given.
+    pub validation: Option<(PairSet, Validation)>,
 }
 
 impl DpoOptions {
@@ -91,7 +66,10 @@ impl DpoOptions {
     /// policy, so β must be a finite number above zero (Rafailov et al.,
     /// eq. 7): https://arxiv.org/abs/2305.18290
     pub fn check(&self) -> Result<()> {
-        self.spec.check()?;
+        // A full-parameter run creates no adapter, so its spec names none.
+        if !self.durable.full {
+            self.spec.check()?;
+        }
         self.preflight().check()?;
         if !(self.beta.is_finite() && self.beta > 0.0) {
             return Err(refuse(
@@ -99,6 +77,7 @@ impl DpoOptions {
                 &[("subject", SUBJECT), ("value", &self.beta.to_string())],
             ));
         }
+        self.settings.check(self.loss, SUBJECT)?;
         Ok(())
     }
 
@@ -114,6 +93,7 @@ impl DpoOptions {
             batch: Some(self.batch),
             learning_rate: self.learning_rate,
             max_sequence: self.max_sequence,
+            max_grad_norm: self.max_grad_norm,
         }
     }
 
@@ -141,6 +121,7 @@ impl DpoOptions {
             ("batch", Value::from(self.batch)),
             ("warmup_steps", Value::from(self.warmup_steps)),
             ("max_sequence", Value::from(self.max_sequence)),
+            ("max_grad_norm", Value::from(self.max_grad_norm)),
             ("seed", Value::from(self.seed)),
         ];
         fingerprint.extend(
@@ -148,88 +129,27 @@ impl DpoOptions {
                 .into_iter()
                 .map(|(field, value)| (field.to_owned(), value)),
         );
+        self.spec.note_variant(&mut fingerprint);
+        // Only a run that trains the image path states it, so a text run's
+        // checkpoints resume as they did.
+        if let Some(vision) = self.spec.vision {
+            fingerprint.insert("train_vision".to_owned(), Value::from(vision.name()));
+        }
+        // Only a loss that reads a setting states it, so a DPO or IPO run's
+        // checkpoints resume as they did.
+        let settings = [
+            ("gamma", self.settings.gamma),
+            ("lambda", self.settings.lambda),
+            ("desirable_weight", self.settings.desirable_weight),
+            ("undesirable_weight", self.settings.undesirable_weight),
+        ];
+        for (field, value) in settings {
+            if let Some(value) = value {
+                fingerprint.insert(field.to_owned(), Value::from(value));
+            }
+        }
         fingerprint
     }
 }
 
-/// What the loop keeps for its report, and what a checkpoint carries of it:
-/// the first and latest step losses, and the totals of the epoch in progress
-/// as [`Summary`] keeps them.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(super) struct Running {
-    pub first_loss: Option<f32>,
-    pub final_loss: Option<f32>,
-    /// The mean loss of every step of the epoch in progress, and its totals.
-    pub steps: Vec<f32>,
-    pub epoch: Totals,
-    /// The finished epochs, the last one's totals among them.
-    pub finished: Vec<Totals>,
-}
-
-/// [`Summary`]'s totals, as a checkpoint writes them.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub(super) struct Totals {
-    pairs: usize,
-    loss: f64,
-    correct: usize,
-    chosen_reward: f64,
-    rejected_reward: f64,
-}
-
-impl From<&Summary> for Totals {
-    fn from(summary: &Summary) -> Self {
-        Self {
-            pairs: summary.pairs,
-            loss: summary.loss,
-            correct: summary.correct,
-            chosen_reward: summary.chosen_reward,
-            rejected_reward: summary.rejected_reward,
-        }
-    }
-}
-
-impl From<&Totals> for Summary {
-    fn from(totals: &Totals) -> Self {
-        Self {
-            pairs: totals.pairs,
-            loss: totals.loss,
-            correct: totals.correct,
-            chosen_reward: totals.chosen_reward,
-            rejected_reward: totals.rejected_reward,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DpoReport {
-    pub loss: String,
-    pub beta: f64,
-    pub pairs: usize,
-    pub trained_pairs: usize,
-    pub skipped_long: usize,
-    pub epochs: usize,
-    pub steps: usize,
-    pub trainable_tensors: usize,
-    pub trainable_parameters: usize,
-    pub first_loss: f32,
-    pub final_loss: f32,
-    pub mean_final_epoch_loss: f32,
-    /// The share of pairs the policy already prefers the chosen side on,
-    /// measured over the final epoch — so it describes the adapter that was
-    /// written, not an average over a policy that was still moving.
-    pub accuracy: f32,
-    pub mean_reward_margin: f32,
-    pub mean_chosen_reward: f32,
-    pub mean_rejected_reward: f32,
-    pub rank: usize,
-    pub alpha: f64,
-    pub targets: Vec<String>,
-    pub layers: Vec<usize>,
-    pub learning_rate: f64,
-    pub accumulation: usize,
-    pub batch: usize,
-    /// The step the run continued from, when it was resumed.
-    pub resumed_from: Option<usize>,
-    /// The steps after which a checkpoint was written.
-    pub checkpoints: Vec<usize>,
-}
+pub(super) mod report;

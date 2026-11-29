@@ -1,13 +1,13 @@
 //! Turning text into the exact token sequence this checkpoint expects,
 //! including the conversation format it was post-trained in.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{
     refuse,
     runtime::encode::{
         CONVERSATION_UNTEMPLATED, LABEL_UNSPELLED, PIECE_UNKNOWN, SYSTEM_UNPLACEABLE, TEXT_BLANK,
-        TOKENIZER_FAILED, TOKENS_NONE,
+        TOKEN_PAST_EMBEDDINGS, TOKENIZER_FAILED, TOKENS_NONE,
     },
 };
 use crate::{chat, workflow};
@@ -160,13 +160,26 @@ impl Runtime {
     /// no raw-text form: with the template absent or turned off this is a
     /// refusal naming what the run decided, not a guess at the markers.
     pub fn encode_conversation(&self, messages: &[chat::Message<'_>]) -> Result<Vec<u32>> {
+        self.encode_rendered(messages, true)
+    }
+
+    /// A closed conversation, its last turn the assistant's, rendered by the
+    /// chat template with the turn's end marker and no generation prompt:
+    /// what a reward model reads when it judges a turn of a conversation.
+    /// Refused without an applied template as [`Self::encode_conversation`]
+    /// is.
+    pub fn encode_exchange(&self, messages: &[chat::Message<'_>]) -> Result<Vec<u32>> {
+        self.encode_rendered(messages, false)
+    }
+
+    fn encode_rendered(&self, messages: &[chat::Message<'_>], open: bool) -> Result<Vec<u32>> {
         let Some(template) = self.applied_template() else {
             return Err(refuse(
                 &CONVERSATION_UNTEMPLATED,
                 &[("status", self.chat_status.label())],
             ));
         };
-        self.tokens(&template.render(messages, true)?, false, "conversation")
+        self.tokens(&template.render(messages, open)?, false, "conversation")
     }
 
     /// Every id this tokenizer spells `label` with as exactly one token.
@@ -240,13 +253,36 @@ impl Runtime {
                 ],
             )
         })?;
+        // An id the embedding table does not hold would reach Candle's
+        // index-select as a defect of Ster; it is the tokenizer's, and said so.
+        let rows = self.vocab_size();
+        let past = u64::try_from(rows)?;
+        if let Some((position, id)) = encoding
+            .get_ids()
+            .iter()
+            .enumerate()
+            .find(|(_, id)| u64::from(**id) >= past)
+        {
+            return Err(refuse(
+                &TOKEN_PAST_EMBEDDINGS,
+                &[
+                    ("what", what),
+                    ("text", &format!("{text:?}")),
+                    ("token", &format!("{:?}", encoding.get_tokens()[position])),
+                    ("id", &id.to_string()),
+                    ("position", &position.to_string()),
+                    ("rows", &rows.to_string()),
+                    ("last", &rows.saturating_sub(1).to_string()),
+                ],
+            ));
+        }
         Ok(encoding.get_ids().to_vec())
     }
 
     /// [`Self::tokenize`], refusing a text the tokenizer turns into no
     /// tokens: every caller of this one hands the ids to the model, which
     /// reads nothing from an empty sequence.
-    fn tokens(&self, text: &str, special: bool, what: &str) -> Result<Vec<u32>> {
+    pub(super) fn tokens(&self, text: &str, special: bool, what: &str) -> Result<Vec<u32>> {
         let ids = self.tokenize(text, special, what)?;
         if ids.is_empty() {
             return Err(refuse(

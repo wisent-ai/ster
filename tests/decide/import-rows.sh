@@ -93,7 +93,7 @@ a_row_with_one_option_is_refused() {
 
 a_row_with_too_many_options_is_refused() {
   refused options-many "$(jq -nc '{context: "the sea", options: [range(27) | "option \(.)"], label: 0}')"
-  said "line 1 has 27 options, and Ster labels at most 26, one letter each"
+  said "line 1 has 27 options, and $OWN_NAME labels at most 26, one letter each"
   passed a_row_with_too_many_options_is_refused
 }
 

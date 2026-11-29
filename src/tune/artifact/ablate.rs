@@ -13,9 +13,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device, Tensor};
-use serde::Serialize;
+use dane::ToData;
 
 use crate::{
     artifact::SteeringArtifact,
@@ -32,7 +32,7 @@ use crate::{
 use super::fit::Fit;
 use super::merge::{read_tensors, write_checkpoint};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct AblationReport {
     pub model: String,
     pub model_revision: Option<String>,
