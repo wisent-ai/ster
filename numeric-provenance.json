@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "numbers": [
+    {
+      "path": "src/distributed/ring/rendezvous/link.rs",
+      "match": "PAUSE_MILLIS",
+      "source": "decided by Ster, read from nowhere else: how long a rank waits before asking again for a rank that is not listening yet, or before looking again for a rank to accept, while the ranks of a run meet; it decides nothing about the run, only how soon a rank that started late is seen, and --rank-timeout bounds the whole meeting"
+    },
+    {
+      "path": "src/distributed/parallel/builder.rs",
+      "match": "Some((1, weight))",
+      "source": "derived: a projection's weight is stored [outputs, inputs] (Transformers' nn.Linear, candle_nn::Linear), so a row-parallel split, which cuts the inputs, cuts dimension 1 (Shoeybi et al., Megatron-LM, arXiv:1909.08053, section 3)"
+    },
+    {
+      "path": "src/distributed/parallel/hook.rs",
+      "match": "Some(1) if split",
+      "source": "derived: dimension 1 of a [outputs, inputs] weight is the one a row-parallel split cuts, whose products are summed across the tensor-parallel ranks (Megatron-LM's g, arXiv:1909.08053, section 3)"
+    },
+    {
+      "path": "src/distributed/parallel/hook.rs",
+      "match": "affine(layout, 1.0, 0.0)",
+      "source": "derived: x · 1 + 0 is the identity, the copy an op whose forward is the identity answers (Megatron-LM's f, arXiv:1909.08053, section 3)"
+    },
+    {
+      "path": "src/distributed/shard/op.rs",
+      "match": "affine(layout, 1.0, 0.0)",
+      "source": "derived: x · 1 + 0 is the identity, the copy of the product computed outside the graph that the op attaching it answers"
+    },
+    {
+      "path": "src/distributed/tests/parallel.rs",
+      "match": "TOLERANCE: f32 = 1e-4",
+      "source": "derived in the constant's comment: four AdamW steps at the learning rate 0.001 the test trains at, each moving a weight whose gradient is within rounding of zero by at most the learning rate times that gradient over AdamW's epsilon 1e-8 (candle_nn::ParamsAdamW::default, Loshchilov and Hutter, arXiv:1711.05101)"
+    },
+    {
+      "path": "src/distributed/tests/mod.rs",
+      "match": "learning_rate: 0.001",
+      "source": "decided by the test: a rate small enough that four steps keep the fixture's weights near where a single process takes them, the scale TOLERANCE in src/distributed/tests/parallel.rs is derived at; max_grad_norm 1.0 beside it is chosen so the norm taken across ranks clips some steps"
+    },
+    {
+      "path": "src/tune/objective/grpo/rollout/sampler.rs",
+      "match": "\"n\": 1",
+      "source": "derived: each request asks the rollout server for one continuation, its own seed and its own draw, and the answer's /choices/0 is that continuation (docs/guide/start/serve.md, Distributed RL)"
+    },
+    {
+      "path": "src/tune/objective/grpo/rollout/sampler.rs",
+      "match": "/choices/0",
+      "source": "derived: the request asked for one continuation (\"n\": 1), the first and only choice of the answer"
+    },
+    {
+      "path": "src/tune/objective/grpo/loss/options.rs",
+      "match": "UNMOVED: f64 = 1.0",
+      "source": "derived: the importance ratio pi_theta / pi_old of a policy that has not moved since it sampled is one, the centre PPO clips the ratio around, clip(r, 1 - epsilon, 1 + epsilon) (Schulman et al., Proximal Policy Optimization Algorithms, arXiv:1707.06347, Eq. 7), with DAPO's separate lower and upper epsilon (arXiv:2503.14476, Eq. 10)"
+    },
+    {
+      "path": "src/tune/objective/grpo/loss/tests.rs",
+      "match": "Clip { low: 0.2, high: 0.28 }",
+      "source": "DAPO's clip-higher bounds, epsilon_low 0.2 and epsilon_high 0.28 (Yu et al., DAPO, arXiv:2503.14476, section 3.1)"
+    },
+    {
+      "path": "src/tune/objective/grpo/loss/tests.rs",
+      "match": "Clip { low: 0.0003, high: 0.0004 }",
+      "source": "GSPO's sequence-ratio clip, 3e-4 below and 4e-4 above (Zheng et al., Group Sequence Policy Optimization, arXiv:2507.18071, section 5.1)"
+    }
+  ]
+}

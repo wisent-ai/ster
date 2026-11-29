@@ -1,10 +1,10 @@
 //! A checkpoint's chat template: reading it out of the files the checkpoint
 //! publishes, compiling it once, and rendering turns through it.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{fs, path::Path};
 
-use anyhow::Result;
-use minijinja::Environment;
+use wisent_errors::Fallible as Result;
+use tekst::jinja::{Environment, Value as Jinja};
 
 use super::{Message, jinja};
 use crate::failures::{
@@ -13,6 +13,10 @@ use crate::failures::{
 use crate::runtime::vocabulary::tokenizer_config as read_tokenizer_config;
 
 mod config;
+mod render;
+mod turns;
+
+pub use turns::{Part, Piece};
 
 use config::{embedded_template, token_text};
 
@@ -37,9 +41,11 @@ const TEMPLATE_NAME: &str = "chat_template";
 /// renders it twice per example, and re-parsing a two-kilobyte template for
 /// every example in a set is work with no result to show for it.
 pub struct Template {
-    environment: Environment<'static>,
+    environment: Environment,
     bos_token: Option<String>,
     eos_token: Option<String>,
+    /// Whether the template reads a `tools` variable.
+    reads_tools: bool,
 }
 
 impl Template {
@@ -100,61 +106,35 @@ impl Template {
                 ));
             }
         }
+        Ok(Some(Self::compile(source, bos_token, eos_token)?))
+    }
+
+    /// `source` compiled with the globals, filter and methods Transformers'
+    /// renderer adds, rendering `bos_token` and `eos_token` as given.
+    pub(crate) fn compile(
+        source: String,
+        bos_token: Option<String>,
+        eos_token: Option<String>,
+    ) -> Result<Self> {
+        let reads_tools = source.contains("tools");
         let mut environment = Environment::new();
-        environment.set_keep_trailing_newline(true);
-        environment.add_function("raise_exception", jinja::raise_exception);
-        environment.add_function("strftime_now", jinja::strftime_now);
-        environment.set_unknown_method_callback(jinja::python_method);
+        environment.add_global("raise_exception", Jinja::function(jinja::raise_exception));
+        environment.add_global("strftime_now", Jinja::function(jinja::strftime_now));
+        environment.add_filter("tojson", jinja::json::tojson);
         environment
-            .add_template_owned(TEMPLATE_NAME, jinja::plain_generation_blocks(source))
+            .add_template(TEMPLATE_NAME, &jinja::plain_generation_blocks(source))
             .map_err(|error| {
                 refuse(
                     &causes::UNPARSABLE,
                     &[("line", &line(&error)), ("error", &error.to_string())],
                 )
             })?;
-        Ok(Some(Self {
+        Ok(Self {
             environment,
             bos_token,
             eos_token,
-        }))
-    }
-
-    /// Renders `messages`, optionally followed by the marker that opens the
-    /// assistant's turn.
-    pub fn render(&self, messages: &[Message<'_>], add_generation_prompt: bool) -> Result<String> {
-        let roles: Vec<&str> = messages.iter().map(|message| message.role).collect();
-        let count = messages.len();
-        let messages: Vec<BTreeMap<&str, &str>> = messages
-            .iter()
-            .map(|message| BTreeMap::from([("role", message.role), ("content", message.content)]))
-            .collect();
-        let context = minijinja::context! {
-            messages => messages,
-            add_generation_prompt => add_generation_prompt,
-            bos_token => self.bos_token,
-            eos_token => self.eos_token,
-        };
-        self.environment
-            .get_template(TEMPLATE_NAME)
-            .and_then(|template| template.render(context))
-            .map_err(|error| {
-                let cause = if error.kind() == minijinja::ErrorKind::InvalidOperation {
-                    &causes::RENDER_REFUSED
-                } else {
-                    &causes::RENDER_FAILED
-                };
-                refuse(
-                    cause,
-                    &[
-                        ("count", &count.to_string()),
-                        ("roles", &roles.join(", ")),
-                        ("kind", &format!("{:?}", error.kind())),
-                        ("line", &line(&error)),
-                        ("error", &error.to_string()),
-                    ],
-                )
-            })
+            reads_tools,
+        })
     }
 
     /// One prompt as a user turn, ending exactly where the assistant's own
@@ -195,6 +175,8 @@ impl Template {
     ///
     /// `system`, when given, opens the conversation as the system turn the
     /// model is served with; it is part of the prompt side and never a target.
+    /// A completion with reasoning or tool calls in the format's markup is
+    /// rendered as its parts ([`Template::structured_example`]).
     pub fn example(
         &self,
         system: Option<&str>,
@@ -203,6 +185,11 @@ impl Template {
     ) -> Result<(String, String)> {
         filled(prompt, "prompt")?;
         filled(completion, "completion")?;
+        // A completion carrying the format's reasoning or tool calls is
+        // rendered as those parts, and cut where its turn begins.
+        if let Some(parsed) = super::structured(completion) {
+            return self.structured_example(system, prompt, &parsed);
+        }
         let mut turns: Vec<Message<'_>> = system
             .map(|content| Message {
                 role: "system",
@@ -279,8 +266,8 @@ fn common_prefix(left: &str, right: &str) -> usize {
         .sum()
 }
 
-/// The template line a minijinja error points at, or `unknown`.
-fn line(error: &minijinja::Error) -> String {
+/// The template line an engine error points at, or `unknown`.
+fn line(error: &tekst::jinja::Error) -> String {
     error
         .line()
         .map_or("unknown".to_owned(), |line| line.to_string())

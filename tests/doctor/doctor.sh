@@ -24,9 +24,11 @@ mkdir -p "$ROOT/home" "$ROOT/data" "$ROOT/state"
 echo "revision: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" WISENT_TELEMETRY_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 # Port 9, the IANA discard port: nothing is sent anywhere.
-export WISENT_TELEMETRY_COLLECTOR_URL="http://127.0.0.1:9/api/analytics/mobile/collect"
-export WISENT_SUPPORT_URL="http://127.0.0.1:9/v1/public/reports"
+export WISENT_TELEMETRY_COLLECTOR_URL="http://[::1]:9/api/analytics/mobile/collect"
+export WISENT_SUPPORT_URL="http://[::1]:9/v1/public/reports"
 unset DO_NOT_TRACK
 
 fail() {

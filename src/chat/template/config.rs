@@ -2,8 +2,8 @@
 //! template itself, in either shape `transformers` wrote it, and the special
 //! tokens it writes.
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::failures::{chat as causes, refuse};
 

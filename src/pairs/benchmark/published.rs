@@ -2,7 +2,7 @@
 //! each read by the columns its publisher names. A row that cannot become a
 //! pair is skipped under its cause (`ster.pairs.import.rows`).
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use rand::{rngs::StdRng, seq::IndexedRandom};
 
 use super::{Read, csv, pair};

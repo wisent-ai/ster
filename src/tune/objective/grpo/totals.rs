@@ -15,6 +15,9 @@ pub(super) struct Totals {
     pub(super) kl: f64,
     pub(super) loss: f64,
     pub(super) tokens: usize,
+    /// Groups dropped because their rewards were all equal
+    /// (`--resample-uniform-groups`).
+    pub(super) dropped: usize,
 }
 
 impl Totals {
@@ -64,6 +67,7 @@ impl Totals {
             policy_loss: self.mean(self.loss),
             mean_turns: self.turns as f32 / self.completions.max(1) as f32,
             mean_completion_tokens: self.tokens as f32 / self.turns.max(1) as f32,
+            dropped_groups: self.dropped,
         }
     }
 }

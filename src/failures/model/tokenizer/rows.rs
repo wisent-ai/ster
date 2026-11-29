@@ -1,5 +1,5 @@
 //! How one row of a vocabulary file, and one entry of the tokenizer config's
-//! `added_tokens_decoder`, fail to be read (src/runtime/vocabulary.rs and
+//! `added_tokens_decoder`, fail to be read (src/runtime/vocabulary/mod.rs and
 //! vocabulary/tiktoken.rs): one cause for each way a row or an entry is out
 //! of its form.
 

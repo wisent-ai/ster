@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 use tokenizers::{
     SplitDelimiterBehavior, Tokenizer,
     pre_tokenizers::split::{Split, SplitPattern},
@@ -18,7 +18,7 @@ use crate::failures::{
 
 /// The refusal of the tokenizers library to build Ster's `model` for the
 /// vocabulary at `path` of `rows` tokens, `built` what Ster gave it.
-fn unbuilt(model: &str, path: &Path, rows: usize, built: &str, error: &dyn std::fmt::Display) -> anyhow::Error {
+fn unbuilt(model: &str, path: &Path, rows: usize, built: &str, error: &dyn std::fmt::Display) -> wisent_errors::Fault {
     refuse(
         &MODEL_UNBUILT,
         &[
@@ -63,14 +63,14 @@ pub(super) fn prefixed(
     let template = |sequences: &[&str]| -> Result<Template> {
         let mut pieces: Vec<Value> = prefix
             .iter()
-            .map(|id| serde_json::json!({ "SpecialToken": { "id": id, "type_id": 0 } }))
+            .map(|id| dane::json!({ "SpecialToken": { "id": id, "type_id": 0 } }))
             .collect();
         pieces.extend(
             sequences
                 .iter()
-                .map(|id| serde_json::json!({ "Sequence": { "id": id, "type_id": 0 } })),
+                .map(|id| dane::json!({ "Sequence": { "id": id, "type_id": 0 } })),
         );
-        serde_json::from_value(Value::Array(pieces)).map_err(|error| refused(&error))
+        dane::from_value(Value::Array(pieces)).map_err(|error| refused(&error))
     };
     TemplateProcessing::builder()
         .single(template(&["A"])?)

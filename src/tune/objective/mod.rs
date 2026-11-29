@@ -5,16 +5,20 @@
 mod decide;
 mod dpo;
 mod grpo;
+mod reft;
 mod reward;
 mod sft;
 
 pub use decide::{DecideOptions, DecideReport, decide};
 pub use dpo::{
-    BipoOptions, BipoReport, DpoLoss, DpoOptions, DpoReport, StrengthCandidate, StrengthOptions,
-    StrengthReport, bipo, dpo, strengths,
+    BipoOptions, BipoReport, DpoLoss, DpoOptions, DpoReport, LossSettings, Neutral, NeutralReport,
+    StrengthCandidate, StrengthOptions, StrengthReport, bipo, dpo, strengths,
 };
 pub use grpo::{
-    GrpoIteration, GrpoOptions, GrpoReport, Reward, Rollout, UserSimulator, grpo, rollout,
+    AdvantageScale, Aggregate, Clip, Environment, GrpoIteration, GrpoOptions, GrpoReport, Objective,
+    Partner, Play, Ratio, ReferenceSource, Resample, Reward, RolloutSettings, Rollout, Servers,
+    UserSimulator, grpo, rollout,
 };
+pub use reft::{ReftOptions, ReftReport, check_reft, reft};
 pub use reward::{RewardHead, RewardModel, RewardOptions, RewardReport, reward};
 pub use sft::{SftOptions, SftReport, sft};

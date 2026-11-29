@@ -8,3 +8,5 @@ PROGRAM=$(jq -r '.own.program' wisent-names.json)
 PRODUCT_VARIABLE="$(jq -r '.own.environment_prefix' wisent-names.json)BIN"
 BIN=$(printenv "$PRODUCT_VARIABLE" || printf '%s' ".build/kompilator/debug/$PROGRAM")
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
+# The product the release manifest releases: staging unpacks the release under it.
+NAMES_RELEASE=$(jq -er .product .wisent-release.json)

@@ -30,9 +30,9 @@ mod options;
 
 use std::sync::PoisonError;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Tensor, Var};
-use candle_nn::{ParamsAdamW, VarMap};
+use candle_nn::VarMap;
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 use options::SUBJECT;
@@ -40,11 +40,11 @@ pub use options::{BipoOptions, BipoReport};
 
 use super::super::super::{
     batch,
-    checkpoint::{Position, optimizer::AdamW},
+    checkpoint::Position,
     encode::{encode_pairs, pair_set_label},
-    schedule,
+    run,
 };
-use super::options::{Running, Totals};
+use super::options::report::{Running, Totals};
 use super::scoring::{Preference, Scored, Summary, reference_scores, step_loss};
 use crate::{
     artifact::{LayerVector, PairSet, SteeringArtifact},
@@ -69,15 +69,27 @@ pub fn bipo(
     options.check()?;
     options.check_layer(runtime.layer_count())?;
     pairs.validate(&pair_set_label(pairs))?;
+    options.loss.admit(pairs, SUBJECT)?;
+    // BiPO's vector moves the policy away from the reference it is the model
+    // without, by DPO's or IPO's margin; the other losses are not BiPO's.
+    if !matches!(options.loss, super::DpoLoss::Dpo | super::DpoLoss::Ipo) {
+        return Err(crate::failures::refuse(
+            &crate::failures::tune::objectives::LOSS_UNKNOWN,
+            &[("value", &format!("{:?}", options.loss.name()))],
+        ));
+    }
     // Past its context the model's positions are untrained, and its batched
     // forward holds no more: the limit is clamped as every trainer's is.
     let limit = options.max_sequence.min(runtime.context_length()?);
-    let mut encoded: Vec<Scored> = encode_pairs(runtime, pairs, limit, "train on")?
+    // A steered pass carries no image features, so pairs with images are refused.
+    let mut encoded: Vec<Scored> = encode_pairs(runtime, pairs, limit, "train a BiPO steering vector on", false)?
         .into_iter()
         .map(Scored::new)
         .collect();
     let skipped_long = pairs.pairs.len() - encoded.len();
-    reference_scores(runtime, &mut encoded, options.batch)?;
+    // `encode_pairs` refused every pair with images, so no pair reads any.
+    let no_images = vec![Vec::new(); encoded.len()];
+    reference_scores(runtime, &mut encoded, options.batch, &no_images)?;
 
     let hidden = runtime.hidden_size();
     let vector = Var::zeros(hidden, DType::F32, runtime.device())
@@ -89,18 +101,14 @@ pub fn bipo(
         .unwrap_or_else(PoisonError::into_inner)
         .insert(VECTOR.to_owned(), vector.clone());
     let fingerprint = options.fingerprint();
-    let mut optimizer = AdamW::over(
+    let (mut optimizer, resumed, mut running) = run::start::<Running>(
         &varmap,
-        ParamsAdamW {
-            lr: options.learning_rate,
-            ..Default::default()
-        },
+        options.learning_rate,
+        options.max_grad_norm,
+        &options.durable,
+        &fingerprint,
+        SUBJECT,
     )?;
-    let resumed = options.durable.load(&mut optimizer, &fingerprint)?;
-    let mut running: Running = match &resumed {
-        Some(position) => position.running(SUBJECT)?,
-        None => Running::default(),
-    };
     let mut checkpoints = Vec::new();
 
     let lengths: Vec<usize> = encoded
@@ -112,7 +120,7 @@ pub fn bipo(
         batch::steps_per_epoch(encoded.len(), options.batch, options.accumulation) * options.epochs;
     let mut order: Vec<usize> = encoded.iter().enumerate().map(|(slot, _)| slot).collect();
 
-    for (epoch, _) in std::iter::repeat_n((), options.epochs).enumerate() {
+    for epoch in 0..options.epochs {
         // Reseeded per epoch, as dpo is, so a run is reproducible from `seed`
         // alone; the same generator draws each forward's direction.
         let mut rng = StdRng::seed_from_u64(options.seed + epoch as u64);
@@ -139,12 +147,14 @@ pub fn bipo(
         let mut summary = Summary::from(&running.epoch);
 
         for plan in remaining {
-            optimizer.set_learning_rate(schedule(
+            // This rank's shard of the step; the whole step on one process.
+            let plan = &run::shard(&optimizer, plan, options.batch);
+            run::schedule_step(
+                &mut optimizer,
                 options.learning_rate,
-                optimizer.rates.len(),
                 total_steps,
                 options.warmup_steps,
-            ));
+            );
             let mut summed: Option<Tensor> = None;
             let mut pair_losses: Vec<f64> = Vec::with_capacity(plan.units);
             for forward in &plan.forwards {
@@ -182,6 +192,7 @@ pub fn bipo(
                         let preference = Preference {
                             loss: options.loss,
                             beta,
+                            settings: Default::default(),
                         };
                         let value = step_loss(runtime, scored, chosen, rejected, preference)
                             .map_err(|error| {
@@ -215,16 +226,15 @@ pub fn bipo(
                 options.epochs,
                 summary.accuracy()
             ));
-            if options.durable.due(step) {
-                let position = Position {
-                    pass: epoch,
-                    step,
-                    within: running.steps.len(),
-                    running: crate::json::value(&running),
-                };
-                options.durable.save(&optimizer, &fingerprint, &position)?;
-                checkpoints.push(step);
-            }
+            run::keep(
+                &options.durable,
+                &optimizer,
+                &fingerprint,
+                epoch,
+                running.steps.len(),
+                &running,
+                &mut checkpoints,
+            )?;
         }
         running.finished.push(Totals::from(&summary));
     }

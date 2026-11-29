@@ -8,6 +8,7 @@
 # Usage: tests/steering/artifact.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -16,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -88,7 +91,7 @@ a_file_that_is_not_an_artifact_is_refused() {
   ARTIFACT="$ROOT/nope.json"
   echo nope >"$ARTIFACT"
   inspect 1
-  said "Error: reading the steering artifact $ARTIFACT: it is not JSON, and the steering artifact is the JSON \`ster vector train\` or \`ster tune bipo\` writes: it is another kind of file, or one broken by hand; observed: path: $ARTIFACT (a file, 5 bytes, "
+  said "Error: reading the steering artifact $ARTIFACT: it is not JSON, and the steering artifact is the JSON \`$OWN_PROGRAM vector train\` or \`$OWN_PROGRAM tune bipo\` writes: it is another kind of file, or one broken by hand; observed: path: $ARTIFACT (a file, 5 bytes, "
   said "; the JSON reader stopped at line 1, column "
   passed a_file_that_is_not_an_artifact_is_refused
 }
@@ -96,14 +99,14 @@ a_file_that_is_not_an_artifact_is_refused() {
 an_artifact_of_another_schema_is_refused() {
   rewritten schema '.schema_version = 2'
   inspect 1
-  said "Error: checking the calm steering artifact: artifact schema 2 is unsupported; this Ster build reads schema 1"
+  said "Error: checking the calm steering artifact: artifact schema 2 is unsupported; this $OWN_NAME build reads schema 1"
   passed an_artifact_of_another_schema_is_refused
 }
 
 an_artifact_of_another_product_is_refused() {
   rewritten product '.product = "other"'
   inspect 1
-  said "Error: checking the calm steering artifact: the artifact belongs to product \"other\", not Ster"
+  said "Error: checking the calm steering artifact: the artifact belongs to product \"other\", not $OWN_NAME"
   passed an_artifact_of_another_product_is_refused
 }
 

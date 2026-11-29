@@ -32,19 +32,22 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device, Tensor};
-use serde::Serialize;
+use dane::ToData;
 
 use super::fit::{Fit, Source};
 use crate::failures::tune::rewrite::{GGUF_UNMERGEABLE, REWARD_UNMERGEABLE};
 use crate::{lora, workflow};
 
 mod checkpoint;
+mod folding;
+
+use folding::fold;
 
 pub(crate) use checkpoint::{copy, read_tensors, tensors_unwritable, unwritable, write_checkpoint};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct MergeReport {
     pub model: String,
     pub model_revision: Option<String>,
@@ -52,10 +55,18 @@ pub struct MergeReport {
     pub output: String,
     pub rank: usize,
     pub alpha: f64,
-    /// The constant the low-rank product was multiplied by, `alpha / rank`.
+    /// The constant the low-rank product was multiplied by, `alpha / rank`,
+    /// or `alpha / sqrt(rank)` for a rank-stabilized adapter.
     pub scale: f64,
+    /// Whether the adapter was rank-stabilized.
+    pub rank_stabilized: bool,
+    /// Whether each merged row was rescaled to a DoRA magnitude.
+    pub decomposed: bool,
     pub targets: Vec<String>,
     pub layers: Vec<usize>,
+    /// The vision modules whose adapters were folded in
+    /// (`--train-vision`), each into `{module}.weight`.
+    pub vision_modules: Vec<String>,
     pub hidden_size: usize,
     /// Projections that received an update.
     pub merged_tensors: usize,
@@ -109,7 +120,7 @@ pub fn merge(
 
     let mut tensors = read_tensors(base, model, &device)?;
 
-    let scale = artifact.alpha / artifact.rank as f64;
+    let scale = artifact.scale();
     let mut merged: usize = Default::default();
     let mut dtype: Option<DType> = None;
     for &layer in &artifact.layers {
@@ -131,18 +142,52 @@ pub fn merge(
             let (a_name, b_name) = lora::Adapter::tensor_names(layer, target);
             let a = fit.tensor(&artifact.tensors, "the adapter", &a_name, target, layer)?;
             let b = fit.tensor(&artifact.tensors, "the adapter", &b_name, target, layer)?;
+            // `Artifact::load` validated the magnitude of every site of a
+            // decomposed artifact.
+            let magnitude = artifact
+                .decomposed
+                .then(|| &artifact.tensors[&lora::Adapter::magnitude_name(layer, target)]);
 
             // `b @ a` is the dense update the factorisation exists to avoid
             // materialising during training. Here it is materialised exactly
             // once and then thrown away, which is the entire point of merging.
             let original = weight.dtype();
             dtype.get_or_insert(original);
-            let updated = fold(weight, a, b, scale, &placement.blocks, placement.transposed)
+            let updated = fold(weight, (a, b, magnitude), scale, &placement.blocks, placement.transposed)
                 .and_then(|updated| updated.to_dtype(original))
                 .map_err(|error| fit.unfit(target, layer, &name, weight.dims(), error))?;
             tensors.insert(name, updated);
             merged += 1;
         }
+    }
+    // The image path's adapters fold into their own modules' weights, which
+    // sit at the checkpoint's root whole and untransposed.
+    if !artifact.vision_modules.is_empty() {
+        let vision = base.vision(config)?;
+        artifact.vision_fit(vision.as_ref().map(|(vision, _)| vision), model)?;
+    }
+    for module in &artifact.vision_modules {
+        let name = format!("{module}.weight");
+        let weight = tensors.get(&name).ok_or_else(|| {
+            crate::failures::refuse(
+                &crate::failures::model::vision::MODULE_UNKNOWN,
+                &[
+                    ("module", module),
+                    ("place", &format!("the checkpoint {model}")),
+                    ("known", &format!("{} tensors, no {module}.weight", tensors.len())),
+                ],
+            )
+        })?;
+        let (a_name, b_name) = lora::VisionSite::tensor_names(module);
+        // `Artifact::load` validated every pair `vision_modules` names.
+        let (a, b) = (&artifact.tensors[&a_name], &artifact.tensors[&b_name]);
+        let magnitude = artifact
+            .decomposed
+            .then(|| &artifact.tensors[&lora::VisionSite::magnitude_name(module)]);
+        let original = weight.dtype();
+        let updated = fold(weight, (a, b, magnitude), scale, &None, false)?.to_dtype(original)?;
+        tensors.insert(name, updated);
+        merged += 1;
     }
     workflow::progress(format!("merged {merged} projections at scale {scale}"));
     // A projection merged above set `dtype`; an artifact naming no target or
@@ -177,12 +222,15 @@ pub fn merge(
         rank: artifact.rank,
         alpha: artifact.alpha,
         scale,
+        rank_stabilized: artifact.rank_stabilized,
+        decomposed: artifact.decomposed,
         targets: artifact
             .targets
             .iter()
             .map(|target| target.name().to_owned())
             .collect(),
         layers: artifact.layers.clone(),
+        vision_modules: artifact.vision_modules.clone(),
         hidden_size: artifact.hidden_size,
         merged_tensors: merged,
         copied_tensors: total - merged,
@@ -191,48 +239,4 @@ pub fn merge(
         dtype: format!("{dtype:?}"),
         files,
     })
-}
-
-/// `weight` with `scale · b @ a` added, in F32, on the rows `blocks` names
-/// or the whole tensor; GPT-2's `Conv1D` stores `[inputs, outputs]` while
-/// the update is laid out `[outputs, inputs]`, so a `transposed` weight is
-/// turned to match and back.
-fn fold(
-    weight: &Tensor,
-    a: &Tensor,
-    b: &Tensor,
-    scale: f64,
-    blocks: &Option<Vec<(usize, usize, usize)>>,
-    transposed: bool,
-) -> candle_core::Result<Tensor> {
-    let delta = (b.to_dtype(DType::F32)?.matmul(&a.to_dtype(DType::F32)?)? * scale)?;
-    let widened = weight.to_dtype(DType::F32)?;
-    let widened = if transposed { widened.t()? } else { widened };
-    let updated = match blocks {
-        None => (widened + &delta)?,
-        Some(blocks) => blocks.iter().try_fold(widened, |sum, (row, from, rows)| {
-            add_rows(&sum, *row, &delta.narrow(0, *from, *rows)?)
-        })?,
-    };
-    if transposed {
-        updated.t()?.contiguous()
-    } else {
-        Ok(updated)
-    }
-}
-
-/// `base` with `delta` added to its rows `offset..offset + delta.rows`.
-fn add_rows(base: &Tensor, offset: usize, delta: &Tensor) -> candle_core::Result<Tensor> {
-    let rows = delta.dim(0)?;
-    let total = base.dim(0)?;
-    let middle = (base.narrow(0, offset, rows)? + delta)?;
-    let mut parts = Vec::with_capacity(3);
-    if offset > 0 {
-        parts.push(base.narrow(0, 0, offset)?);
-    }
-    parts.push(middle);
-    if offset + rows < total {
-        parts.push(base.narrow(0, offset + rows, total - offset - rows)?);
-    }
-    Tensor::cat(&parts, 0)
 }

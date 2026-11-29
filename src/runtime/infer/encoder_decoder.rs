@@ -6,31 +6,33 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
-use candle_transformers::generation::LogitsProcessor;
 
 use crate::failures::{
     model::t5::{CONTEXT_EXCEEDED, ROWS_EMPTY, inconsistent},
     refuse,
     runtime::generate::NEW_TOKENS_NONE,
 };
-use crate::model::{ForwardOutput, Mode, SteeringPlan, input::Inputs, t5};
+use crate::model::{ClampSession, ForwardOutput, Mode, SteeringPlan, input::Inputs, t5};
 
 use super::super::{Runtime, requested_activations};
 use super::Completion;
+use super::sampler::Sampler;
 
 impl Runtime {
     /// One sampled answer to `source`: the decoder starts from its start
     /// token, reads the encoded source through cross-attention, and keeps
-    /// its own keys and values between steps.
+    /// its own keys and values between steps. `clamp`, when given, bounds
+    /// the state of every step at its layers.
     pub(super) fn sample_encoder_decoder(
         &self,
         model: &t5::Model,
         source: Vec<u32>,
         plan: Option<&SteeringPlan>,
+        mut clamp: Option<&mut ClampSession>,
         max_new_tokens: usize,
-        sampler: &mut LogitsProcessor,
+        sampler: &mut Sampler,
     ) -> Result<Completion> {
         let config = model.config();
         self.check_source(model, &source)?;
@@ -60,7 +62,16 @@ impl Runtime {
                 decoder: &decoder,
                 decoder_lengths: None,
             };
-            let output = model.forward(inputs, step, &mut cache, plan, &[], Mode::DECODE)?;
+            let output = model.forward(
+                inputs,
+                step,
+                &mut cache,
+                // The start token's step is this answer's prompt pass.
+                plan.and_then(|plan| plan.for_pass(step == 0)),
+                clamp.as_deref_mut(),
+                &[],
+                Mode::DECODE,
+            )?;
             // `Mode::DECODE` always asks for the last position's logits.
             let logits = output.into_logits(Mode::DECODE.readout)?;
             let next = sampler.sample(&logits.squeeze(0)?)?;
@@ -100,18 +111,21 @@ impl Runtime {
     /// by one of `suffixes`. T5's encoder attends in both directions, so a
     /// suffix changes how every prefix token is encoded, and each source is
     /// encoded whole rather than continuing a shared prefix's state.
+    /// `steering`, when given, is added where a direction is read on this
+    /// model: the decoder state at its start token.
     pub(super) fn next_token_logits_encoder_decoder(
         &self,
         model: &t5::Model,
         prefix: &[u32],
         suffixes: &[&[u32]],
+        steering: Option<&SteeringPlan>,
     ) -> Result<Vec<Vec<f32>>> {
         suffixes
             .iter()
             .map(|suffix| {
                 let source: Vec<u32> = prefix.iter().chain(suffix.iter()).copied().collect();
                 let logits = self
-                    .first_decoder_step(model, &source, None, &[])?
+                    .first_decoder_step(model, &source, steering, &[])?
                     .into_logits(Mode::DECODE.readout)?;
                 Ok(logits.squeeze(0)?.to_vec1::<f32>()?)
             })
@@ -138,7 +152,7 @@ impl Runtime {
             decoder: &decoder,
             decoder_lengths: None,
         };
-        model.forward(inputs, 0, &mut cache, steering, captures, Mode::DECODE)
+        model.forward(inputs, 0, &mut cache, steering, None, captures, Mode::DECODE)
     }
 
     /// Refuses a source the encoder cannot read: none at all, or longer than

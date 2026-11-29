@@ -1,8 +1,12 @@
 //! Native requests deserialize the actual CLI arguments, not a second schema.
 
+mod tiles;
+
+pub(crate) use tiles::TileArgs;
+
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use ster::{ChatChoice, DeviceChoice, Precision, failures::request::require};
 
 use super::ModelArgs;
@@ -28,7 +32,8 @@ fn named(label: &str) -> (&str, &str, String) {
             flag.push(character);
         }
     }
-    (operation, field, flag)
+    let named = (operation, field, flag);
+    named
 }
 
 pub(super) fn required_text(value: &str, label: &str) -> Result<()> {

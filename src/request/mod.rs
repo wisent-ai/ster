@@ -42,11 +42,12 @@
 //!   output that reaches no reader (closed, or the null device) is refused
 //!   before stdin is read, on stderr, with the same status 2.
 
-use anyhow::Result;
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use wisent_errors::Fallible as Result;
+use dane::FromData;
+use dane::{Value, json};
 
 use ster::workflow;
+use ster::names::PROGRAM;
 
 mod events;
 mod jobs;
@@ -76,6 +77,9 @@ const SERVED: &[&str] = &[
     "vector/compare",
     "vector/project",
     "vector/score",
+    "vector/iti",
+    "vector/sae-feature",
+    "vector/sae-rank",
     "generate",
     "extract",
     "parity",
@@ -100,6 +104,8 @@ const SERVED: &[&str] = &[
     "errors/list",
     "errors/show",
     "tune/sft",
+    "tune/distill",
+    "tune/reft",
     "tune/dpo",
     "tune/bipo",
     "tune/reward",
@@ -107,6 +113,7 @@ const SERVED: &[&str] = &[
     "tune/decide",
     "tune/merge",
     "tune/export",
+    "tune/import",
     "tune/evaluate",
     "tune/inspect",
 ];
@@ -140,6 +147,8 @@ fn counted(operation: &str) -> bool {
             | "generate"
             | "decide"
             | "tune/sft"
+            | "tune/distill"
+            | "tune/reft"
             | "tune/dpo"
             | "tune/bipo"
             | "tune/reward"
@@ -162,7 +171,7 @@ fn star_request_event() {
         })),
         Ok(None) => {}
         Err(cause) => emit_log(&format!(
-            "ster: this run is not counted toward the GitHub star request: {cause}\n"
+            "{PROGRAM}: this run is not counted toward the GitHub star request: {cause}\n"
         )),
     }
 }
@@ -203,6 +212,9 @@ fn dispatch(operation: &str, body: &[u8]) -> i32 {
         "vector/compare" => job.run(compare_job),
         "vector/project" => job.run(project_job),
         "vector/score" => job.run(score_job),
+        "vector/iti" => job.run(iti_job),
+        "vector/sae-feature" => job.run(sae_feature_job),
+        "vector/sae-rank" => job.run(sae_rank_job),
         "generate" => job.run(generate_job),
         "extract" => job.run(extract_job),
         "parity" => job.run(parity_job),
@@ -260,4 +272,4 @@ struct Job<'a> {
 
 mod job;
 
-use job::{request_document, run_decoded_job};
+use job::{JobOutcome, request_document, run_decoded_job};

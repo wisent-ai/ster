@@ -14,7 +14,7 @@ pub static DIRECTORY_MISSING: Cause = Cause {
     failed: "finding model {model}",
     cause: "it names a local path (it starts with /, ./, ../ or ~/) and no checkpoint directory is there: {state}",
     observed: "model: {model}",
-    remedy: "name an existing checkpoint directory, or a Hugging Face model id such as org/name; `ster model fixture create` writes a local one",
+    remedy: concat!("name an existing checkpoint directory, or a Hugging Face model id such as org/name; `", crate::own_program!(), " model fixture create` writes a local one"),
     test: "tests/models/loading/load.sh::a_local_path_that_is_no_directory_is_refused",
 };
 
@@ -24,7 +24,7 @@ pub static DIRECTORY_UNLISTABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "listing checkpoint directory {path}",
-    cause: "the system broke off listing the directory although this account may read it: it was removed or replaced while Ster listed it, or the disk failed",
+    cause: concat!("the system broke off listing the directory although this account may read it: it was removed or replaced while ", crate::own_name!(), " listed it, or the disk failed"),
     observed: "path: {path} ({state}); error kind {kind}; the system answered: {error}",
     remedy: "see what is at {path} with `ls -ln {path}`, and run the command again once it lists",
     test: "tests/models/loading/load.sh::a_directory_listing_the_system_breaks_off_is_refused",
@@ -38,7 +38,7 @@ pub static CONFIG_ABSENT: Cause = Cause {
     failed: "finding the config of checkpoint {place}",
     cause: "no {file} is there",
     observed: "path: {path}",
-    remedy: "use a checkpoint that holds its config.json (or Mistral's params.json) beside its weights, as `ster model fixture create` writes one",
+    remedy: concat!("use a checkpoint that holds its config.json (or Mistral's params.json) beside its weights, as `", crate::own_program!(), " model fixture create` writes one"),
     test: "tests/models/loading/load.sh::a_directory_without_a_config_is_refused",
 };
 
@@ -50,7 +50,7 @@ pub static TOKENIZER_ABSENT: Cause = Cause {
     failed: "finding the tokenizer of checkpoint {place}",
     cause: "{place} publishes no tokenizer: none of {files} is there",
     observed: "looked for: {files}",
-    remedy: "use a checkpoint that ships its tokenizer.json, or write one beside the weights with `ster model tokenizer create`",
+    remedy: concat!("use a checkpoint that ships its tokenizer.json, or write one beside the weights with `", crate::own_program!(), " model tokenizer create`"),
     test: "tests/models/loading/load.sh::a_directory_without_a_tokenizer_is_refused",
 };
 
@@ -64,18 +64,6 @@ pub static WEIGHTS_ABSENT: Cause = Cause {
     observed: "layout: {layout}",
     remedy: "use a checkpoint that holds its weights: *.safetensors files (Mistral's consolidated*.safetensors beside params.json), or one .gguf file beside a Transformers config and tokenizer",
     test: "tests/models/loading/load.sh::a_directory_without_weights_is_refused",
-};
-
-pub static HUB_CLIENT: Cause = Cause {
-    id: "hub-client",
-    code: Code::Config,
-    usage: false,
-    exit: None,
-    failed: "starting the Hugging Face Hub client for {model}",
-    cause: "the client's TLS connector could not be built: the system's TLS library or certificate store did not load",
-    observed: "HF_HOME: {hf_home}; the client answered: {error}",
-    remedy: "repair the system's TLS certificate store, which the client reads, or name a local checkpoint directory instead of a Hub id",
-    test: "tests/models/loading/hub.sh::a_hub_client_that_cannot_start_is_refused",
 };
 
 pub static REPOSITORY_UNKNOWN: Cause = Cause {
@@ -164,7 +152,6 @@ pub static CHECKPOINT: Operation = Operation {
         &CONFIG_ABSENT,
         &TOKENIZER_ABSENT,
         &WEIGHTS_ABSENT,
-        &HUB_CLIENT,
         &REPOSITORY_UNKNOWN,
         &HUB_UNREACHABLE,
         &HUB_LIMITED,

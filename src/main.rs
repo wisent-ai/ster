@@ -14,6 +14,9 @@ use std::process::ExitCode;
 /// is queued for telemetry as the user agreed (`ster telemetry`), which never
 /// changes the output or the status.
 fn main() -> ExitCode {
+    // Said once a day, on stderr and only to a terminal: what Ster runs
+    // without on this machine and the command that installs it.
+    stado_notice::announce(ster::names::ID, "cli");
     // A `?` on a Candle result no site declared is declared here by its
     // variant, so every command ends in a declared refusal naming it.
     let result = cli::run().map_err(|error| ster::failures::tensor::settle(error, &cli::shown()));
@@ -32,7 +35,9 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!(
-                "ster: the exit status {status} of this failure does not fit a process exit status ({error}); ster exits 1"
+                "{}: the exit status {status} of this failure does not fit a process exit status ({error}); {} exits 1",
+                ster::names::PROGRAM,
+                ster::names::PROGRAM
             );
             ExitCode::FAILURE
         }

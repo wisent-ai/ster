@@ -32,29 +32,31 @@
 //! artifact does not offer that as a possibility. The head is in that map, so
 //! a checkpoint carries it and its moments with the adapters.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
-use candle_nn::{ParamsAdamW, VarMap};
+use candle_nn::VarMap;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 use super::super::{
     batch,
-    checkpoint::{Position, optimizer::AdamW},
-    encode::{encode_pairs, pair_set_label},
+    checkpoint::Position,
+    encode::{encode_pairs, image_digests, pair_set_label},
     preflight::Trainable,
-    schedule,
+    run,
 };
 use crate::{artifact::PairSet, runtime::Runtime, workflow};
 
 mod head;
+mod judge;
 mod options;
 mod step;
 
-pub use head::{RewardHead, RewardModel};
+pub use head::RewardHead;
+pub use judge::RewardModel;
 pub use options::{RewardOptions, RewardReport};
 
 use options::{Running, SUBJECT, Totals};
-use step::{Summary, step_loss};
+use step::{Summary, pair_prompts, step_loss};
 
 /// Trains `head` and the adapters `varmap` owns to rank each pair.
 ///
@@ -70,6 +72,7 @@ pub fn reward(
     options: &RewardOptions,
 ) -> Result<RewardReport> {
     pairs.validate(&pair_set_label(pairs))?;
+    let pair_prompts = pair_prompts(pairs)?;
     let Trainable {
         spec,
         vars: _,
@@ -78,21 +81,29 @@ pub fn reward(
         limit,
     } = options.preflight().open(runtime, varmap, &options.spec)?;
 
-    let encoded = encode_pairs(runtime, pairs, limit, "train on")?;
+    let encoded = encode_pairs(runtime, pairs, limit, "train on", true)?;
+    // Each pair's images read once, beside it; both of its sides read them.
+    let pixels: Vec<Vec<Tensor>> = encoded
+        .iter()
+        .map(|pair| runtime.image_pixels(&pairs.pairs[pair.index].images))
+        .collect::<Result<_>>()?;
+    // Recorded in the artifact, so policy optimization shows the judge each
+    // prompt's images exactly when its training showed pairs theirs.
+    let pair_images = pixels.iter().any(|shown| !shown.is_empty());
 
-    let fingerprint = options.fingerprint();
-    let mut optimizer = AdamW::over(
+    let mut fingerprint = options.fingerprint();
+    let images = image_digests(pairs.pairs.iter().map(|pair| pair.images.as_slice()))?;
+    if !images.is_empty() {
+        fingerprint.insert("image_sha256".to_owned(), dane::Value::from(images));
+    }
+    let (mut optimizer, resumed, mut running) = run::start::<Running>(
         varmap,
-        ParamsAdamW {
-            lr: options.learning_rate,
-            ..Default::default()
-        },
+        options.learning_rate,
+        options.max_grad_norm,
+        &options.durable,
+        &fingerprint,
+        SUBJECT,
     )?;
-    let resumed = options.durable.load(&mut optimizer, &fingerprint)?;
-    let mut running: Running = match &resumed {
-        Some(position) => position.running(SUBJECT)?,
-        None => Running::default(),
-    };
     let mut checkpoints = Vec::new();
 
     // Both sides of a pair go through the same forward, so the width its rows
@@ -106,7 +117,7 @@ pub fn reward(
         batch::steps_per_epoch(encoded.len(), options.batch, options.accumulation) * options.epochs;
     let mut order: Vec<usize> = encoded.iter().enumerate().map(|(slot, _)| slot).collect();
 
-    for (epoch, _) in std::iter::repeat_n((), options.epochs).enumerate() {
+    for epoch in 0..options.epochs {
         // Reseeded per epoch; a resumed run replays the shuffles of the
         // epochs it skips.
         let mut rng = StdRng::seed_from_u64(options.seed + epoch as u64);
@@ -124,12 +135,14 @@ pub fn reward(
         let mut summary = Summary::from(&running.epoch);
 
         for plan in remaining {
-            optimizer.set_learning_rate(schedule(
+            // This rank's shard of the step; the whole step on one process.
+            let plan = &run::shard(&optimizer, plan, options.batch);
+            run::schedule_step(
+                &mut optimizer,
                 options.learning_rate,
-                optimizer.rates.len(),
                 total_steps,
                 options.warmup_steps,
-            ));
+            );
             // `batch` pairs per forward — the chosen side then the rejected
             // one, right-padded to a common width and masked so neither side
             // reads the other's filler — and `accumulation` forwards per
@@ -152,8 +165,14 @@ pub fn reward(
                         })
                         .collect();
                     let sides = rows.len() / forward.len();
-                    let read = batch::read_rows(&rows, options.batch, sides, |pass| {
-                        runtime.forward_hidden_rows(pass)
+                    let read = batch::read_rows_at(&rows, options.batch, sides, |start, pass| {
+                        let held = batch::row_images(&pixels, forward, sides, start, pass.len());
+                        if held.is_empty() {
+                            runtime.forward_hidden_rows(pass)
+                        } else {
+                            let images = runtime.image_features(&held)?;
+                            runtime.forward_hidden_image_rows(pass, images)
+                        }
                     })?;
                     for (pair_rows, &slot) in read.chunks_exact(sides).zip(forward) {
                         let pair = &encoded[slot];
@@ -191,16 +210,15 @@ pub fn reward(
                 encoded.len(),
                 summary.accuracy()
             ));
-            if options.durable.due(step) {
-                let position = Position {
-                    pass: epoch,
-                    step,
-                    within: running.steps.len(),
-                    running: crate::json::value(&running),
-                };
-                options.durable.save(&optimizer, &fingerprint, &position)?;
-                checkpoints.push(step);
-            }
+            run::keep(
+                &options.durable,
+                &optimizer,
+                &fingerprint,
+                epoch,
+                running.steps.len(),
+                &running,
+                &mut checkpoints,
+            )?;
         }
 
         running.finished.push(Totals::from(&summary));
@@ -226,6 +244,8 @@ pub fn reward(
     let epoch_summary = Summary::from(last);
     Ok(RewardReport {
         pairs: pairs.pairs.len(),
+        pair_prompts,
+        pair_images,
         trained_pairs: encoded.len(),
         skipped_long: pairs.pairs.len() - encoded.len(),
         epochs: options.epochs,

@@ -4,14 +4,16 @@
 # command, its exit status and its output are written to, the four-layer
 # Llama fixture `ster model fixture create` writes from
 # docs/examples/model/fixture.json, and the checks a test makes of a
-# refusal. Nothing outside the run's directory is read or written: HOME and
-# HF_HOME point inside it.
+# refusal. Nothing outside the run's directory is read or written: HOME,
+# XDG_DATA_HOME (the workspace), XDG_STATE_HOME and HF_HOME point inside it.
 #
-# A test names its area and sources this file from the repository root:
-#   AREA=settings . "$(dirname "$0")/harness.sh"
+# A test lives one folder below tests/tuning/, names its area and sources
+# this file:
+#   AREA=settings . "$(dirname "$0")/../harness.sh"
 # STER selects the binary, default .build/kompilator/debug/ster.
 set -eu
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -19,8 +21,11 @@ ROOT="$PWD/target/real-tests/tuning/$AREA-$RUN"
 mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
-export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
-unset STER_REWARD_BEARER
+export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface" \
+  XDG_DATA_HOME="$ROOT/home/data" XDG_STATE_HOME="$ROOT/home/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
+unset "${OWN_PREFIX}REWARD_BEARER"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -97,7 +102,7 @@ SFT="--model $MODEL --examples $ROOT/examples.json --output $ROOT/sft/adapter.sa
 DPO="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/dpo/adapter.safetensors --beta 0.1 $TRAIN"
 REWARD="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/reward/adapter.safetensors $TRAIN"
 BIPO="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/bipo/vector.json --layer 1 --strength 1 --beta 0.1 --epochs 1 --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-sequence 64 --batch-size 1 --seed 1"
-GRPO="--model $MODEL --prompts $ROOT/prompts.json --output $ROOT/grpo/adapter.safetensors --reward length --group 2 --turns 1 --iterations 1 --beta 0 --rank 2 --alpha 4 --targets query,value --layers all --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-new-tokens 2 --temperature 1 --top-p 1 --max-sequence 64 --seed 1"
+GRPO="--model $MODEL --prompts $ROOT/prompts.json --output $ROOT/grpo/adapter.safetensors --reward length --group 2 --turns 1 --rollout-batch 2 --kv-block-tokens 8 --kv-blocks 32 --iterations 1 --beta 0 --rank 2 --alpha 4 --targets query,value --layers all --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-new-tokens 2 --temperature 1 --top-p 1 --max-sequence 64 --seed 1"
 
 # le64 N: N as eight little-endian bytes, the length that opens a
 # safetensors file.
@@ -116,6 +121,12 @@ le64() {
 safetensors() {
   length=$(printf '%s' "$2" | wc -c | tr -d ' ')
   { le64 "$length"; printf '%s' "$2"; cat "$3"; } >"$1"
+}
+# header FILE: the JSON header the safetensors FILE opens with, after the
+# eight little-endian length bytes this little-endian host reads as one.
+header() {
+  length=$(od -An -t u8 -N 8 "$1" | tr -d ' ')
+  dd if="$1" bs=1 skip=8 count="$length" 2>/dev/null
 }
 # floats OUT COUNT BYTES: COUNT f32 values, each the four bytes BYTES
 # (printf escapes, little-endian), written to OUT.

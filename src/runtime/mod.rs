@@ -7,8 +7,9 @@
 //! without running anything.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::{DType, Device};
 use tokenizers::Tokenizer;
 
@@ -17,12 +18,18 @@ use crate::{chat, model::Network};
 mod artifact;
 mod device;
 mod infer;
+pub mod hub;
+mod images;
 mod load;
 mod text;
 pub(crate) mod vocabulary;
 
 pub use device::{DeviceChoice, Precision};
-pub use infer::{Completion, GenerationOptions};
+pub use infer::{
+    Completion, Condition, ConditionReading, Constraint, Engine, Finish, Finished, GenerationOptions,
+    Grammar, LayerHeads, LogitBias, PoolSettings, PoolUsage, Reach, Reported, Shape, Shaping, Steering,
+    Stepped, StrengthSpec, Submission, Ticket, check_engine, check_shaping, grammar, parse_scope,
+};
 pub use load::{Checkpoint, Layout};
 
 pub struct Runtime {
@@ -41,6 +48,10 @@ pub struct Runtime {
     /// F32 whatever the base is mapped at. See `load_trainable_at`.
     param_dtype: DType,
     eos_tokens: BTreeSet<u32>,
+    /// The weight files the base was mapped from, as the checkpoint
+    /// resolved them: what a receipt names the model by when no other
+    /// weights are given (`ster generate --cert-policy`).
+    weights: Vec<PathBuf>,
     /// The conversation format the checkpoint publishes, compiled at load
     /// time — or why it does not compile, refused only when a run asks for
     /// it — and whether this run uses it.
@@ -52,8 +63,18 @@ pub struct Runtime {
     /// same checkpoint in two different shapes. It starts `Off`, so every
     /// path that never asks — steering, extraction, synthesis — encodes
     /// exactly the text it encoded before this existed.
-    chat: std::result::Result<Option<chat::Template>, anyhow::Error>,
+    chat: std::result::Result<Option<chat::Template>, wisent_errors::Fault>,
     chat_status: chat::Status,
+    /// The vision tower, projector and image preprocessing of a
+    /// vision-language checkpoint (docs/guide/models/vision.md); `None`
+    /// for a text-only one, which refuses every image.
+    vision: Option<crate::model::Vision>,
+    /// Whether every base weight is a trained variable of this run
+    /// (`Runtime::load_full_at`, `--full`) rather than mapped read-only.
+    trains_base: bool,
+    /// The vocabulary spelled token by token, made the first time a run
+    /// constrains a continuation to a grammar and kept for every later one.
+    tokens: std::sync::OnceLock<std::sync::Arc<infer::grammar::TokenTable>>,
 }
 
 impl Runtime {
@@ -65,6 +86,16 @@ impl Runtime {
     /// activation flowing through them carries.
     pub fn dtype(&self) -> DType {
         self.dtype
+    }
+
+    /// The weight files the base weights were mapped from.
+    pub fn weight_files(&self) -> &[PathBuf] {
+        &self.weights
+    }
+
+    /// Whether this run trains every base weight rather than adapters.
+    pub fn trains_base(&self) -> bool {
+        self.trains_base
     }
 
     /// The precision flag this run was loaded at, as the operator spelled it.
@@ -103,6 +134,14 @@ impl Runtime {
     /// positions are untrained.
     pub fn context_length(&self) -> Result<usize> {
         self.model.context_length()
+    }
+
+    /// Sets what every later pass keeps for its backward pass and how it
+    /// attends: tiled attention and activation checkpointing
+    /// (docs/guide/tuning/fine-tuning.md#long-contexts). A setting the
+    /// network cannot take is refused before any pass runs.
+    pub fn set_memory(&mut self, memory: crate::model::Memory) -> Result<()> {
+        self.model.set_memory(memory, &self.model_id)
     }
 }
 

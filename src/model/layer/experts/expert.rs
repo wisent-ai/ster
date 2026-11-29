@@ -2,9 +2,10 @@
 //! families run it with.
 
 use candle_core::Tensor;
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use candle_nn::{Linear, VarBuilder, linear_no_bias};
 
-use crate::model::Activation;
+use crate::lora::Site;
+use crate::model::{Activation, Route, attention::project};
 
 #[derive(Debug, Clone)]
 pub(super) struct Expert {
@@ -34,31 +35,46 @@ pub(super) enum Clamp {
 
 impl Expert {
     /// `down(act(gate) · up)`, or `down(act(up))` without a gate, with the
-    /// gate and up clamped as `clamp` says.
+    /// gate and up clamped as `clamp` says. Each projection goes through
+    /// the one function every projection does, so a run that splits or
+    /// shards the experts' weights reaches them. A routed expert is handed
+    /// its layer's shared adapter sites, gate, up and down, and the pass's
+    /// route, which says whether they apply.
     pub(super) fn forward(
         &self,
         input: &Tensor,
         activation: Activation,
         clamp: Option<Clamp>,
+        adapted: Option<(&[Site; 3], Route)>,
     ) -> candle_core::Result<Tensor> {
-        let up = self.up.forward(input)?;
+        let through = |linear: &Linear, input: &Tensor, part: usize| {
+            match adapted {
+                Some((sites, route)) => {
+                    let adapter = sites[part].chosen();
+                    project(linear, adapter.as_ref(), input, route)
+                }
+                None => project(linear, None, input, Route::Base),
+            }
+        };
+        let (gate_part, up_part, down_part) = (0, 1, 2);
+        let up = through(&self.up, input, up_part)?;
         let gated = match (&self.gate, clamp) {
             (Some(gate), Some(Clamp::GptOss { limit, alpha })) => {
-                swiglu_oai(gate.forward(input)?, up, limit, alpha)?
+                swiglu_oai(through(gate, input, gate_part)?, up, limit, alpha)?
             }
             (Some(gate), Some(Clamp::Step(limit))) => {
-                let gate = activation.apply(&gate.forward(input)?)?.minimum(limit)?;
+                let gate = activation.apply(&through(gate, input, gate_part)?)?.minimum(limit)?;
                 (gate * up.clamp(-limit, limit)?)?
             }
             (Some(gate), Some(Clamp::Inner(limit))) => {
-                let gate = activation.apply(&gate.forward(input)?.minimum(limit)?)?;
+                let gate = activation.apply(&through(gate, input, gate_part)?.minimum(limit)?)?;
                 (gate * up.clamp(-limit, limit)?)?
             }
-            (Some(gate), None) => activation.gated(&gate.forward(input)?, &up)?,
+            (Some(gate), None) => activation.gated(&through(gate, input, gate_part)?, &up)?,
             (None, _) => activation.apply(&up)?,
         };
         match &self.down {
-            Some(down) => down.forward(&gated),
+            Some(down) => through(down, &gated, down_part),
             None => Ok(gated),
         }
     }

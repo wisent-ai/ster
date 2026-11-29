@@ -1,10 +1,42 @@
-//! What one ranked pair costs, and the running totals a run reports from.
+//! What one ranked pair costs, the one rendering a reward set is trained
+//! in, and the running totals a run reports from.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
 
 use super::super::super::preflight::softplus;
 use super::RewardHead;
+use crate::{
+    artifact::PairSet,
+    failures::{refuse, tune::objectives::REWARD_PROMPTS_MIXED},
+};
+
+/// Whether every pair of `pairs` states a prompt (`true`) or none does
+/// (`false`); a set mixing both is refused.
+///
+/// A reward artifact records this, because policy optimization renders each
+/// completion it scores the way the head was trained: as the answer to the
+/// prompt that drew it, or as one whole utterance. A mixed set was trained
+/// in two renderings and would leave the judge with no single one.
+pub(super) fn pair_prompts(pairs: &PairSet) -> Result<bool> {
+    let prompted = pairs.pairs.iter().filter(|pair| pair.prompt.is_some()).count();
+    if prompted == 0 || prompted == pairs.pairs.len() {
+        return Ok(prompted > 0);
+    }
+    let bare = pairs
+        .pairs
+        .iter()
+        .position(|pair| pair.prompt.is_none())
+        .expect("a set with fewer prompted pairs than pairs holds a bare one");
+    Err(refuse(
+        &REWARD_PROMPTS_MIXED,
+        &[
+            ("prompted", &prompted.to_string()),
+            ("pairs", &pairs.pairs.len().to_string()),
+            ("index", &bare.to_string()),
+        ],
+    ))
+}
 
 /// The loss for one pair, plus the scalars the report is built from.
 pub(super) struct Step {

@@ -1,33 +1,53 @@
 //! The documents Ster reads and writes beside a model: a contrastive pair
 //! set, and the steering artifact a trained direction travels in.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
 
-use crate::failures::{file, pairs, refuse};
+use crate::failures::{file, model::vision::PAIR_IMAGES_UNREAD, pairs, refuse};
 
 /// What a pair set is called in a refusal of its file.
 const PAIR_SET: &str = "the pair set";
 
+mod intervention;
 mod steering;
 
+pub use intervention::Intervention;
 pub use steering::{LayerVector, SteeringArtifact};
 
 pub const ARTIFACT_SCHEMA_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, ToData, FromData)]
+#[data(deny_unknown_fields)]
 pub struct ContrastivePair {
+    /// The text both sides answer, when the set states it. Preference and
+    /// reward training then render it as the user turn and each side as the
+    /// assistant's answer (prompt then answer without a chat template), and
+    /// score only the answer's tokens; without it each side is one whole
+    /// utterance, as every set before this field was read.
+    #[data(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
     pub positive: String,
     pub negative: String,
+    /// Images both sides are read after, in order, on a vision-language
+    /// checkpoint (docs/guide/models/vision.md): their image tokens come
+    /// before the prompt of each side. A relative path in the file is read
+    /// from the set's own directory, and [`PairSet::load`] makes it absolute
+    /// so the pair keeps meaning the same image when it is copied, merged or
+    /// saved elsewhere.
+    #[data(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, ToData, FromData)]
+#[data(deny_unknown_fields)]
 pub struct PairSet {
-    #[serde(default)]
+    #[data(default)]
     pub trait_name: String,
     pub pairs: Vec<ContrastivePair>,
 }
@@ -36,10 +56,36 @@ impl PairSet {
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path)
             .map_err(|error| file::read::refusal_or(&pairs::MISSING, PAIR_SET, path, &error))?;
-        let value: Self = serde_json::from_slice(&bytes)
+        let mut value: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(PAIR_SET, pairs::FORM, path, &error))?;
         value.validate(&path.display().to_string())?;
+        if value.pairs.iter().any(|pair| !pair.images.is_empty()) {
+            let absolute = std::path::absolute(path).map_err(|error| file::read::refusal(PAIR_SET, path, &error))?;
+            // A file just read has a parent, if only the root.
+            let directory = absolute.parent().expect("a file's absolute path has a parent");
+            for image in value.pairs.iter_mut().flat_map(|pair| pair.images.iter_mut()) {
+                *image = directory.join(&*image);
+            }
+        }
         Ok(value)
+    }
+
+    /// Refuses the first pair that names images, for `purpose`, a pass that
+    /// reads text only and would take its image tokens for text.
+    pub fn text_only(&self, purpose: &str) -> Result<()> {
+        match self.pairs.iter().enumerate().find(|(_, pair)| !pair.images.is_empty()) {
+            Some((index, pair)) => Err(refuse(
+                &PAIR_IMAGES_UNREAD,
+                &[
+                    ("index", &index.to_string()),
+                    ("label", match self.trait_name.trim() { "" => "(unnamed)", name => name }),
+                    ("purpose", purpose),
+                    ("count", &pair.images.len().to_string()),
+                    ("images", &format!("{:?}", pair.images)),
+                ],
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Checks the two content invariants every consumer of a pair set relies on.
@@ -131,7 +177,7 @@ pub enum Document {
 
 impl Document {
     pub fn recognise(bytes: &[u8]) -> Self {
-        let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(bytes) else {
+        let Ok(dane::Value::Object(fields)) = dane::from_slice(bytes) else {
             return Self::Unrecognised;
         };
         if fields.contains_key("trait_name") && fields.contains_key("vectors") {

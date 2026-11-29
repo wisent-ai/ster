@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{Architecture, DeltaRuleForm, DeltaRuleSpec, GateFunction};
 use crate::runtime::load::family::read::{flag, flag_or, number_or, text, whole, whole_or};
@@ -33,7 +35,7 @@ pub(in crate::runtime::load::family) fn ling_kda(
             Unimplemented,
             in raw,
             ["no_kda_lora", "use_kda_lora"],
-            "{} factors its Kimi Delta Attention projections (no_kda_lora false or use_kda_lora); Ster implements Ling 3.0's full-rank f_proj and g_proj",
+            "{} factors its Kimi Delta Attention projections (no_kda_lora false or use_kda_lora); {NAME} implements Ling 3.0's full-rank f_proj and g_proj",
             path.display()
         );
     }
@@ -43,7 +45,7 @@ pub(in crate::runtime::load::family) fn ling_kda(
                 Unimplemented,
                 in raw,
                 [key],
-                "{} declares {key}; Ster implements Ling 3.0 without it",
+                "{} declares {key}; {NAME} implements Ling 3.0 without it",
                 path.display()
             );
         }
@@ -98,7 +100,7 @@ pub(in crate::runtime::load::family) fn ling_kda(
             Unimplemented,
             in raw,
             ["gated_attention_proj_granularity_type"],
-            "{} declares gated_attention_proj_granularity_type {other:?}; Ster implements Ling 3.0's head_wise gate",
+            "{} declares gated_attention_proj_granularity_type {other:?}; {NAME} implements Ling 3.0's head_wise gate",
             path.display()
         ),
     };

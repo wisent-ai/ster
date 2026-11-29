@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
 use candle_nn::kv_cache::KvCache;
 

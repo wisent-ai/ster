@@ -23,7 +23,7 @@ which status it exits with is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/model-config.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -31,7 +31,7 @@ differs from it.
 
 read a checkpoint's config (config.json, or Mistral's params.json put in its shape), choose the decoder family its model_type names, and read every setting that decoder needs, refusing one it does not implement
 
-Started through: run only by the functionalities that use it. Uses: `ster.file`. Failure catalogue `ster.model.config`: 13 declared cause(s) of its own.
+Started through: run only by the functionalities that use it. Uses: `ster.file`. Failure catalogue `ster.model.config`: 15 declared cause(s) of its own.
 
 <a id="ster-model-config-config-not-object"></a>
 
@@ -82,11 +82,33 @@ Started through: run only by the functionalities that use it. Uses: `ster.file`.
 ### `ster.model.config.quantized`
 
 - **What failed:** choosing the decoder for {path}
-- **Cause:** {path} is a quantized checkpoint (it declares quantization_config); Ster maps unquantized safetensors only
+- **Cause:** {path} is a checkpoint quantized by {method}; Ster dequantizes gptq (4 and 8 bits), awq (4 bits, its gemm layout) and mxfp4 as it maps the weights, and no other quantization
 - **Observed state shown:** quantization_config: {value}
-- **Fix:** use the checkpoint it was quantized from
+- **Fix:** use the checkpoint it was quantized from, or a gptq, awq or mxfp4 quantization of it
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/loading/load.sh::a_quantized_checkpoint_is_refused`
+
+<a id="ster-model-config-quantized-setting"></a>
+
+### `ster.model.config.quantized-setting`
+
+- **What failed:** reading how {path} is quantized
+- **Cause:** its {method} quantization_config states {key} {value}, and {expected}
+- **Observed state shown:** quantization_config: {stated}
+- **Fix:** use a checkpoint whose quantization_config states {expected}
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/models/loading/quantized.sh::a_quantization_of_other_bits_is_refused`
+
+<a id="ster-model-config-quantized-tensor"></a>
+
+### `ster.model.config.quantized-tensor`
+
+- **What failed:** dequantizing {name} of {path}
+- **Cause:** its {part} is {found}, where a {method} weight of this shape stores {expected}
+- **Observed state shown:** {part}: {found}
+- **Fix:** use a checkpoint written by the quantizer its quantization_config names, unaltered
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/models/loading/quantized.sh::a_packed_weight_of_another_shape_is_refused`
 
 <a id="ster-model-config-key-absent"></a>
 
@@ -128,7 +150,7 @@ Started through: run only by the functionalities that use it. Uses: `ster.file`.
 - **What failed:** reading the decoder's settings from the checkpoint's config
 - **Cause:** the config states a variant of a setting (an activation, a norm, a router score, a rotation, a layer kind) that Ster's decoder for its family does not implement, so the decoder would compute another model than the weights were trained as
 - **Observed state shown:** {detail}; the config states {observed}
-- **Fix:** load a checkpoint of a variant Ster implements for the family (README.md lists the families Ster runs); `ster support report --description "…"` asks Ster's maintainers for this one
+- **Fix:** load a checkpoint of a variant Ster implements for the family (docs/guide/models/families/decoders.md lists the families Ster runs); `ster support report --description "…"` asks Ster's maintainers for this one
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/loading/load.sh::a_setting_ster_does_not_implement_is_refused`
 

@@ -5,7 +5,7 @@ use candle_core::Tensor;
 use candle_nn::{Linear, VarBuilder};
 use candle_transformers::models::llama::Config;
 
-use crate::lora::{Adapter, Adapters, Target};
+use crate::lora::{Adapters, Site, Target};
 
 use super::super::{
     Activation, Architecture, DenseClamp, FeedForwardKind, Route, attention::project,
@@ -18,9 +18,11 @@ pub(super) struct FeedForward {
     gate: Option<Linear>,
     up: Linear,
     down: Linear,
-    gate_adapter: Option<Adapter>,
-    up_adapter: Option<Adapter>,
-    down_adapter: Option<Adapter>,
+    /// Each projection's place and loaded adapter; a pass under a served
+    /// adapter set applies that set's adapter here instead.
+    gate_adapter: Site,
+    up_adapter: Site,
+    down_adapter: Site,
     activation: Activation,
     /// Falcon-H1's `mlp_multipliers`: on the gate before its activation,
     /// and on the output.
@@ -148,9 +150,9 @@ impl FeedForward {
                 conv1d,
                 builder.pp(names.down),
             )?,
-            gate_adapter: adapters.get(layer, Target::Gate).cloned(),
-            up_adapter: adapters.get(layer, Target::Up).cloned(),
-            down_adapter: adapters.get(layer, Target::Down).cloned(),
+            gate_adapter: Site::at(adapters, layer, Target::Gate),
+            up_adapter: Site::at(adapters, layer, Target::Up),
+            down_adapter: Site::at(adapters, layer, Target::Down),
             activation: architecture.activation,
             scales: architecture.feed_forward_scales,
             xielu: if architecture.activation == Activation::Xielu {
@@ -175,10 +177,10 @@ impl FeedForward {
     /// written — but a `Route`, because its projections are adapter sites
     /// like any other.
     pub(super) fn forward(&self, hidden: &Tensor, route: Route) -> candle_core::Result<Tensor> {
-        let up = project(&self.up, self.up_adapter.as_ref(), hidden, route)?;
+        let up = project(&self.up, self.up_adapter.chosen().as_ref(), hidden, route)?;
         let inner = match &self.gate {
             Some(gate) => {
-                let gate = project(gate, self.gate_adapter.as_ref(), hidden, route)?;
+                let gate = project(gate, self.gate_adapter.chosen().as_ref(), hidden, route)?;
                 let gate = match self.scales {
                     Some((gate_scale, _)) => (gate * gate_scale)?,
                     None => gate,
@@ -197,7 +199,7 @@ impl FeedForward {
             }
             None => self.activate(&up)?,
         };
-        let output = project(&self.down, self.down_adapter.as_ref(), &inner, route)?;
+        let output = project(&self.down, self.down_adapter.chosen().as_ref(), &inner, route)?;
         match self.scales {
             Some((_, output_scale)) => output * output_scale,
             None => Ok(output),

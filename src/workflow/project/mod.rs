@@ -6,8 +6,8 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::{
     artifact::{PairSet, SteeringArtifact},
@@ -21,7 +21,7 @@ mod pca;
 mod score;
 
 use pca::dot;
-pub use score::{ScoreReport, TokenScore, check_text, score};
+pub use score::{MonitorReport, ScoreReport, TokenScore, check_direction, check_text, monitor, score};
 
 /// What the caller decides about one projection.
 pub struct ProjectOptions {
@@ -33,14 +33,14 @@ pub struct ProjectOptions {
     pub components: NonZeroUsize,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, ToData)]
+#[data(rename_all = "lowercase")]
 pub enum Side {
     Positive,
     Negative,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ProjectedPoint {
     /// Index of the pair in the set.
     pub pair: usize,
@@ -51,13 +51,13 @@ pub struct ProjectedPoint {
     pub coordinates: Vec<f64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct Distances {
     pub unsteered: f64,
     pub steered: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ProjectionReport {
     pub model: String,
     pub trait_name: String,
@@ -88,6 +88,7 @@ pub fn project(
     artifact: &SteeringArtifact,
     options: &ProjectOptions,
 ) -> Result<ProjectionReport> {
+    pairs.text_only("project steering activations of")?;
     let plan = runtime.steering_plan(artifact, options.strength)?;
     let layers = [options.layer];
     let read = |text: &str, steered: bool| -> Result<Vec<f64>> {

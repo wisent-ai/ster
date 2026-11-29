@@ -4,7 +4,7 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use tokenizers::Tokenizer;
 
 use crate::failures::{

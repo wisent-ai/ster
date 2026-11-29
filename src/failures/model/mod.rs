@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use dane::Value;
 use wisent_errors::{Cause, Operation};
 
 use super::{refuse, refuse_from};
@@ -13,10 +13,14 @@ pub mod checkpoint;
 pub mod hub;
 pub mod decoder;
 pub mod config;
+#[path = "passes/memory.rs"]
+pub mod memory;
 #[path = "formats/t5.rs"]
 pub mod t5;
 pub mod tokenizer;
 pub mod weights;
+#[path = "passes/vision.rs"]
+pub mod vision;
 
 pub use hub::{download_refusal, repository_refusal};
 
@@ -56,7 +60,7 @@ impl Unrunnable {
 /// `kind` names: `detail` is the sentence that names the config, the key and
 /// what the decoder implements, `observed` what the config states for the
 /// keys it names ([`stated`]).
-pub fn settings(kind: Unrunnable, detail: String, observed: String) -> anyhow::Error {
+pub fn settings(kind: Unrunnable, detail: String, observed: String) -> wisent_errors::Fault {
     refuse(
         kind.cause(),
         &[("detail", &detail), ("observed", &observed)],
@@ -93,14 +97,14 @@ pub trait Stated<T> {
         config: &Value,
         keys: &[&str],
         detail: impl FnOnce() -> String,
-    ) -> anyhow::Result<T>;
+    ) -> wisent_errors::Fallible<T>;
 
     fn or_malformed(
         self,
         config: &Value,
         keys: &[&str],
         detail: impl FnOnce() -> String,
-    ) -> anyhow::Result<T>;
+    ) -> wisent_errors::Fallible<T>;
 }
 
 impl<T> Stated<T> for Option<T> {
@@ -109,7 +113,7 @@ impl<T> Stated<T> for Option<T> {
         config: &Value,
         keys: &[&str],
         detail: impl FnOnce() -> String,
-    ) -> anyhow::Result<T> {
+    ) -> wisent_errors::Fallible<T> {
         self.ok_or_else(|| settings(Unrunnable::Incomplete, detail(), stated(config, keys)))
     }
 
@@ -118,7 +122,7 @@ impl<T> Stated<T> for Option<T> {
         config: &Value,
         keys: &[&str],
         detail: impl FnOnce() -> String,
-    ) -> anyhow::Result<T> {
+    ) -> wisent_errors::Fallible<T> {
         self.ok_or_else(|| settings(Unrunnable::Malformed, detail(), stated(config, keys)))
     }
 }
@@ -127,18 +131,18 @@ impl<T> Stated<T> for Option<T> {
 pub const CONFIG_ROLE: &str = "the model config";
 
 /// The refusal of reading the config file at `path`.
-pub fn config_unreadable(path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub fn config_unreadable(path: &Path, error: &std::io::Error) -> wisent_errors::Fault {
     super::file::read::refusal(CONFIG_ROLE, path, error)
 }
 
 /// The refusal of the config file at `path` the JSON reader stopped in.
-pub fn config_malformed(path: &Path, error: &serde_json::Error) -> anyhow::Error {
+pub fn config_malformed(path: &Path, error: &dane::Error) -> wisent_errors::Fault {
     super::file::json::refusal(CONFIG_ROLE, config::FORM, path, error)
 }
 
 /// The refusal of the config file at `path` that is JSON and holds `held`
 /// where one object belongs.
-pub fn config_not_object(path: &Path, held: &Value) -> anyhow::Error {
+pub fn config_not_object(path: &Path, held: &Value) -> wisent_errors::Fault {
     refuse(
         &config::NOT_OBJECT,
         &[
@@ -153,7 +157,7 @@ pub fn config_not_object(path: &Path, held: &Value) -> anyhow::Error {
 /// or the device refusing them; its observed state the tensor and both
 /// shapes Candle compared. A cause the build declared itself
 /// (`refuse_candle`) is that refusal.
-pub fn weights_unfit(model: &str, error: candle_core::Error) -> anyhow::Error {
+pub fn weights_unfit(model: &str, error: candle_core::Error) -> wisent_errors::Fault {
     let error = match super::lift(error) {
         Ok(declared) => return declared,
         Err(error) => error,
@@ -200,6 +204,8 @@ pub(super) static OPERATIONS: &[&Operation] = &[
     &config::CONFIG,
     &tokenizer::TOKENIZER,
     &decoder::DECODER,
+    &memory::MEMORY,
+    &vision::VISION,
     &t5::T5,
     &weights::WEIGHTS,
     &weights::LOAD,

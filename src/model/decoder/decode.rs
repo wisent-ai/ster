@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use candle_core::{DType, IndexOp, Tensor};
 use candle_nn::Module;
 
-use super::super::{Cache, ForwardOutput, Mode, Readout, SteeringPlan, layer::LayerInputs};
+use super::super::{
+    Cache, ClampSession, ForwardOutput, Mode, Readout, SteeringPlan, layer::LayerInputs,
+    memory::checkpointed,
+};
 use super::{BatchMasks, SteeringLlama};
 
 impl SteeringLlama {
@@ -21,18 +24,32 @@ impl SteeringLlama {
     /// still asks the cache for a mask keyed by shape and window alone — a
     /// padding mask has no such key, since two batches of the same shape can
     /// pad differently, which is why it is built per call and never memoised.
+    ///
+    /// `clamp`, when present, holds every concept it bounds to its threshold
+    /// on the state its layer writes, at every position this pass reads,
+    /// after any steering vector there is added; `None` costs nothing.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn decode(
         &self,
         tokens: &Tensor,
         index_pos: usize,
         cache: &mut Cache,
         steering: Option<&SteeringPlan>,
+        mut clamp: Option<&mut ClampSession>,
         capture_layers: &[usize],
         masks: Option<&BatchMasks>,
         mode: Mode,
     ) -> candle_core::Result<ForwardOutput> {
         let (_, sequence) = tokens.dims2()?;
+        // Every attention of this pass takes the tiles the run asked for.
+        cache.tiles = self.memory.tiles;
         let mut hidden = self.embeddings.forward(tokens)?;
+        // A vision-language pass replaces its image tokens' embeddings
+        // with the image features the cache was handed for it, before
+        // anything else the family adds (docs/guide/models/vision.md).
+        if let Some(images) = cache.images.take() {
+            hidden = images.splice(tokens, &hidden)?;
+        }
         if let Some(ngram) = &self.ngram {
             hidden = ngram.embed(tokens, hidden, index_pos, cache)?;
         }
@@ -161,11 +178,16 @@ impl SteeringLlama {
                     mask,
                     mode,
                 )?,
+                (None, None) if self.memory.checkpoints(mode) => {
+                    checkpointed(layer, &hidden, &inputs, index_pos, index, cache, mask, mode)?
+                }
                 (None, None) => {
                     layer.forward(&hidden, &inputs, index_pos, index, cache, mask, mode)?
                 }
             };
-            if capture_layers.binary_search(&index).is_ok() {
+            // `contains`, not a binary search: a fixture's verification
+            // layers reach here in the order its spec lists them.
+            if capture_layers.contains(&index) {
                 let activation = hidden
                     .i((0, sequence - 1, ..))?
                     .to_dtype(DType::F32)?
@@ -176,12 +198,44 @@ impl SteeringLlama {
                 positions.insert(index, hidden.i(0)?);
             }
             if let Some(plan) = steering {
+                // An ablated span is written out before any vector is added
+                // there, so a vector along it still steers. Each stream moves
+                // by the same difference, as it does for a vector.
+                if let Some(ablated) = plan.ablate(index, &hidden)? {
+                    if let Some(streams) = hyper.take() {
+                        let moved = (&ablated - &hidden)?;
+                        hyper = Some(streams.broadcast_add(&moved.unsqueeze(2)?)?);
+                    }
+                    hidden = ablated;
+                }
+                // A learned edit reads the state after the ablation, as it
+                // was trained to, and every stream moves by its difference.
+                if let Some(edited) = plan.edit(index, &hidden)? {
+                    if let Some(streams) = hyper.take() {
+                        let moved = (&edited - &hidden)?;
+                        hyper = Some(streams.broadcast_add(&moved.unsqueeze(2)?)?);
+                    }
+                    hidden = edited;
+                }
                 if let Some(vector) = plan.vector(index) {
                     let scaled = (vector * plan.strength)?.reshape((1, 1, plan.hidden_size))?;
                     hidden = hidden.broadcast_add(&scaled)?;
                     if let Some(streams) = hyper.take() {
                         hyper = Some(streams.broadcast_add(&scaled.unsqueeze(2)?)?);
                     }
+                }
+            }
+            // The clamp runs last at its layer, so no vector added there can
+            // push a bounded projection back past its threshold. Each stream
+            // `hidden` is the mean of moves by the same difference, as it
+            // does for a steering vector, so their mean is the clamped state.
+            if let Some(session) = clamp.as_deref_mut() {
+                if let Some(clamped) = session.apply(index, &hidden)? {
+                    if let Some(streams) = hyper.take() {
+                        let moved = (&clamped - &hidden)?;
+                        hyper = Some(streams.broadcast_add(&moved.unsqueeze(2)?)?);
+                    }
+                    hidden = clamped;
                 }
             }
             // The pass ends in the stack's scale-free norm and replaces its

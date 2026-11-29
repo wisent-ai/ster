@@ -10,7 +10,7 @@ pub static OUTPUT_NOT_UTF8: Cause = Cause {
     usage: true,
     exit: None,
     failed: "choosing fixture output {path}",
-    cause: "fixture output {path} cannot be passed to Ster's UTF-8 checkpoint loader: its name holds bytes that are not UTF-8",
+    cause: concat!("fixture output {path} cannot be passed to ", crate::own_name!(), "'s UTF-8 checkpoint loader: its name holds bytes that are not UTF-8"),
     observed: "path: {path}",
     remedy: "give --output a directory whose path is UTF-8 text",
     test: "tests/models/fixture.sh::an_output_named_in_bytes_that_are_not_text_is_refused",
@@ -34,7 +34,7 @@ pub static OUTPUT_UNINSPECTABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing fixture output {path}",
-    cause: "Ster cannot tell whether {path} exists: this account may not look inside {parent}",
+    cause: concat!(crate::own_name!(), " cannot tell whether {path} exists: this account may not look inside {parent}"),
     observed: "{parent}: {parent_state}; error kind {kind}; the system answered: {error}",
     remedy: "give this account search access to {parent} (chmod u+x), or choose an output elsewhere",
     test: "tests/models/fixture.sh::an_output_in_a_closed_directory_is_refused",
@@ -70,10 +70,10 @@ pub static FILE_UNWRITTEN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "writing fixture {what} {path}",
-    cause: "the disk refused the write after the output directory was created: it is full or read-only, or the directory was removed meanwhile",
+    cause: "the disk refused the write after the output directory was created: it is full or read-only, the file passes this process's file-size limit, or the directory was removed meanwhile",
     observed: "{bytes} bytes to write; error kind {kind}; the system answered: {error}",
-    remedy: "free space on the disk holding {path}, or choose an output on another disk, and run the command again",
-    test: "tests/models/fixture.sh::a_write_the_disk_refuses_is_refused",
+    remedy: "free space on the disk holding {path}, raise this process's file-size limit (`ulimit -f` shows it), or choose an output on another disk, and run the command again",
+    test: "tests/models/fixture_limits.sh::a_write_the_disk_refuses_is_refused",
 };
 
 pub static TENSOR_UNBUILT: Cause = Cause {
@@ -85,7 +85,7 @@ pub static TENSOR_UNBUILT: Cause = Cause {
     cause: "this host cannot hold its {count} values: the declared widths ask for more memory than it has, or for more values than it can count",
     observed: "{name}: shape {shape}, {count} values; the allocator answered: {error}",
     remedy: "lower hidden_size, intermediate_size, vocab_size or the head counts in the config; a fixture is meant to be small",
-    test: "tests/models/fixture.sh::a_tensor_past_the_host_is_refused",
+    test: "tests/models/fixture_limits.sh::a_tensor_past_the_host_is_refused",
 };
 
 pub static SAMPLE_NOT_FINITE: Cause = Cause {
@@ -106,9 +106,9 @@ pub static VERIFICATION_WIDTH: Cause = Cause {
     usage: false,
     exit: None,
     failed: "verifying fixture {path} at layer {layer}",
-    cause: "layer {layer} returned width {width}; Ster loaded hidden size {hidden}: the config Ster wrote and the loader that read it disagree on the width",
+    cause: concat!("layer {layer} returned width {width}; ", crate::own_name!(), " loaded hidden size {hidden}: the config ", crate::own_name!(), " wrote and the loader that read it disagree on the width"),
     observed: "layer {layer}: {width} values; hidden size loaded: {hidden}; the output was removed",
-    remedy: "report it at https://github.com/wisent-ai/ster/issues with the declaration and the config: this is a defect of Ster, not of the declaration",
+    remedy: concat!("report it at https://github.com/", crate::own_owner_repository!(), "/issues with the declaration and the config: this is a defect of ", crate::own_name!(), ", not of the declaration"),
     test: "tests/models/fixture.sh::a_layer_of_another_width_is_refused",
 };
 

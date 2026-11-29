@@ -3,20 +3,24 @@
   "product": "ster",
   "releases": true,
   "version_source": {
-    "kind": "regex",
-    "path": "Cargo.toml",
-    "pattern": "(?m)^version\\s*=\\s*\"(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+)\"\\s*$"
+    "kind": "plan",
+    "path": "pakiety.json",
+    "package": "."
   },
   "platforms": {
     "darwin-arm64": {
       "runner_platform": "darwin-arm64",
-      "quality": [],
+      "quality": [
+      ],
       "build": {
         "argv": [
           "bash",
           "release/build.sh"
         ]
       },
+      "tests": [
+        { "name": "staged-cli", "argv": ["stado", "cli", "staged", "release/ster", "vector,generate,extract,parity,converse,sources,onboarding,decide,calibrate,decisions,workspace,pairs,tune,model,star,errors,telemetry,support,doctor,request", "errors", "list"] }
+      ],
       "stage": {
         "release/ster": "bin/ster",
         "release/ster-darwin-arm64.tar.gz": "release/ster-darwin-arm64.tar.gz",
@@ -25,17 +29,59 @@
     },
     "linux-amd64": {
       "runner_platform": "linux-amd64",
-      "quality": [],
+      "quality": [
+      ],
       "build": {
         "argv": [
           "bash",
           "release/build.sh"
         ]
       },
+      "tests": [
+        { "name": "staged-cli", "argv": ["stado", "cli", "staged", "release/ster", "vector,generate,extract,parity,converse,sources,onboarding,decide,calibrate,decisions,workspace,pairs,tune,model,star,errors,telemetry,support,doctor,request", "errors", "list"] }
+      ],
       "stage": {
         "release/ster": "bin/ster",
         "release/ster-linux-amd64.tar.gz": "release/ster-linux-amd64.tar.gz",
         "release/ster-linux-amd64.tar.gz.sha256": "release/ster-linux-amd64.tar.gz.sha256"
+      }
+    },
+    "linux-amd64-cuda-hopper": {
+      "runner_platform": "linux-amd64",
+      "quality": [
+      ],
+      "build": {
+        "argv": [
+          "bash",
+          "release/build.sh"
+        ]
+      },
+      "tests": [
+        { "name": "staged-cli", "argv": ["stado", "cli", "staged", "release/ster", "vector,generate,extract,parity,converse,sources,onboarding,decide,calibrate,decisions,workspace,pairs,tune,model,star,errors,telemetry,support,doctor,request", "errors", "list"] }
+      ],
+      "stage": {
+        "release/ster": "bin/ster",
+        "release/ster-linux-amd64-cuda-hopper.tar.gz": "release/ster-linux-amd64-cuda-hopper.tar.gz",
+        "release/ster-linux-amd64-cuda-hopper.tar.gz.sha256": "release/ster-linux-amd64-cuda-hopper.tar.gz.sha256"
+      }
+    },
+    "linux-amd64-cuda-blackwell": {
+      "runner_platform": "linux-amd64",
+      "quality": [
+      ],
+      "build": {
+        "argv": [
+          "bash",
+          "release/build.sh"
+        ]
+      },
+      "tests": [
+        { "name": "staged-cli", "argv": ["stado", "cli", "staged", "release/ster", "vector,generate,extract,parity,converse,sources,onboarding,decide,calibrate,decisions,workspace,pairs,tune,model,star,errors,telemetry,support,doctor,request", "errors", "list"] }
+      ],
+      "stage": {
+        "release/ster": "bin/ster",
+        "release/ster-linux-amd64-cuda-blackwell.tar.gz": "release/ster-linux-amd64-cuda-blackwell.tar.gz",
+        "release/ster-linux-amd64-cuda-blackwell.tar.gz.sha256": "release/ster-linux-amd64-cuda-blackwell.tar.gz.sha256"
       }
     }
   },
@@ -46,50 +92,33 @@
     "reconcile": false
   },
   "inputs": {
-    "private-cargo-sources": {
-      "uri": "stado://sources/ster/dependencies/private-cargo-sources/sha256/92255b8b50e88117eff20a0840bea29a6c8fe1ed78f15ff161668e287e6cc9fe/source.tar.gz",
-      "sha256": "92255b8b50e88117eff20a0840bea29a6c8fe1ed78f15ff161668e287e6cc9fe",
-      "mount": "private-cargo-sources",
+    "private-sources": {
+      "uri": "stado://sources/ster/dependencies/private-sources/sha256/b3e76547e80ea3f5682f6b006b732761b46f6cd979f41f0f27d950434061ea3b/source.tar.gz",
+      "sha256": "b3e76547e80ea3f5682f6b006b732761b46f6cd979f41f0f27d950434061ea3b",
+      "mount": "private-sources",
       "extract": true
     }
+  },
+  "staging": {
+    "install": ["sh", "release/staging-install.sh"],
+    "journeys": [
+      { "name": "version", "argv": ["sh", "release/staging-journey.sh", "bin/ster", "--version"] }
+    ]
   },
   "deliveries": [
     {
       "name": "staging",
       "platform": "darwin-arm64",
-      "argv": [
-        "stado",
-        "release",
-        "stage"
-      ],
+      "argv": ["stado", "release", "stage"],
       "required": true,
       "secret_env": {}
     },
     {
       "name": "staging-linux-amd64",
       "platform": "linux-amd64",
-      "argv": [
-        "stado",
-        "release",
-        "stage"
-      ],
+      "argv": ["stado", "release", "stage"],
       "required": true,
       "secret_env": {}
     }
-  ],
-  "staging": {
-    "install": [
-      "sh",
-      "release/staging-install.sh"
-    ],
-    "journeys": [
-      {
-        "name": "release",
-        "argv": [
-          "sh",
-          "tests/staging/update.sh"
-        ]
-      }
-    ]
-  }
+  ]
 }

@@ -16,6 +16,8 @@ mkdir -p "$ROOT/model" "$ROOT/home"
 # The binary runs under this run's own home, never the operator's; the
 # checkpoint is a local directory, so no Hub cache is read.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 REPORT="$ROOT/report.txt"
 MODEL="$ROOT/model"
 ADAPTER="$ROOT/adapter.safetensors"

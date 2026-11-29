@@ -8,7 +8,7 @@ use wisent_errors::{Cause, Code, Operation};
 use super::file;
 
 /// What a steering artifact is, for the `ster.file` refusals that name it.
-pub const FORM: &str = "the JSON `ster vector train` or `ster tune bipo` writes";
+pub const FORM: &str = concat!("the JSON `", crate::own_program!(), " vector train` or `", crate::own_program!(), " tune bipo` writes");
 
 /// docs/guide/errors/steering.md, where these functionalities are listed.
 const DOCS: &str = page!("steering");
@@ -21,7 +21,7 @@ pub static MISSING: Cause = Cause {
     failed: "reading steering artifact {path}",
     cause: "no file is there: nothing at {path} is the steering artifact named",
     observed: "path: {path} ({state}); its directory {parent}; the system answered: {error}",
-    remedy: "name the JSON file ster vector train or ster tune bipo wrote; `ls -ln {parent}` shows what that directory holds",
+    remedy: concat!("name the JSON file ", crate::own_program!(), " vector train or ", crate::own_program!(), " tune bipo wrote; `ls -ln {parent}` shows what that directory holds"),
     test: "tests/steering/artifact.sh::a_missing_artifact_is_refused",
 };
 
@@ -43,9 +43,9 @@ pub static SCHEMA_UNSUPPORTED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking the {trait_name} steering artifact",
-    cause: "artifact schema {schema} is unsupported; this Ster build reads schema {supported}",
+    cause: concat!("artifact schema {schema} is unsupported; this ", crate::own_name!(), " build reads schema {supported}"),
     observed: "schema_version: {schema}",
-    remedy: "read it with the Ster release that wrote it, or train the vector again with this one",
+    remedy: concat!("read it with the ", crate::own_name!(), " release that wrote it, or train the vector again with this one"),
     test: "tests/steering/artifact.sh::an_artifact_of_another_schema_is_refused",
 };
 
@@ -55,9 +55,9 @@ pub static PRODUCT_FOREIGN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "checking the {trait_name} steering artifact",
-    cause: "the artifact belongs to product {product}, not Ster",
+    cause: concat!("the artifact belongs to product {product}, not ", crate::own_name!()),
     observed: "product: {product}",
-    remedy: "read it with the product that wrote it; Ster reads the vectors ster vector train writes",
+    remedy: concat!("read it with the product that wrote it; ", crate::own_name!(), " reads the vectors ", crate::own_program!(), " vector train writes"),
     test: "tests/steering/artifact.sh::an_artifact_of_another_product_is_refused",
 };
 
@@ -69,7 +69,7 @@ pub static VECTORS_NONE: Cause = Cause {
     failed: "checking the {trait_name} steering artifact",
     cause: "the artifact holds no steering vector to add",
     observed: "hidden_size: {hidden_size}; vectors: {count}",
-    remedy: "train the vector again with ster vector train; an artifact carries one vector per layer it steers",
+    remedy: concat!("train the vector again with ", crate::own_program!(), " vector train; an artifact carries one vector per layer it steers"),
     test: "tests/steering/artifact.sh::an_artifact_without_vectors_is_refused",
 };
 
@@ -81,7 +81,7 @@ pub static VECTOR_WIDTH: Cause = Cause {
     failed: "checking the {trait_name} steering artifact",
     cause: "the vector at layer {layer} holds {width} values where the artifact's hidden_size is {hidden_size}",
     observed: "layer {layer}: {width} values",
-    remedy: "use the artifact ster vector train wrote, unedited",
+    remedy: concat!("use the artifact ", crate::own_program!(), " vector train wrote, unedited"),
     test: "tests/steering/artifact.sh::a_vector_of_another_width_is_refused",
 };
 
@@ -100,7 +100,7 @@ pub static VECTOR_NOT_FINITE: Cause = Cause {
 /// Reading, checking and writing one steering artifact.
 pub static ARTIFACT: Operation = Operation {
     id: "ster.steering.artifact",
-    entries: &["ster vector inspect", "ster request vector/inspect"],
+    entries: &[concat!(crate::own_program!(), " vector inspect"), concat!(crate::own_program!(), " request vector/inspect")],
     uses: &[&file::FILE],
     summary: "read a steering artifact's JSON, check every vector is one layer's finite direction as wide as the artifact says, and write one",
     docs: DOCS,

@@ -10,11 +10,15 @@
 # of up to three options can be read from it. It is written under the run's
 # directory as $MODEL; `ok.json` there is a request it answers.
 #
-# A test names its area and sources this file:
+# A test names its area and sources this file, from any depth below
+# tests/decide/:
 #   AREA=request . "$(dirname "$0")/harness.sh"
 # STER selects the binary, default .build/kompilator/debug/ster.
 set -eu
-cd "$(dirname "$0")/../.."
+# The checkout the sourcing script lives in: tests/decide/remote/ is one
+# folder deeper than tests/decide/.
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -24,6 +28,8 @@ ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 

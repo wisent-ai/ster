@@ -31,7 +31,7 @@ a_sidecar_declaring_rank_zero_is_refused() {
   rewritten rank-zero '.rank = 0'
   inspect 1
   said "Error: checking the adapter artifact: the sidecar declares rank 0, and an adapter of rank 0 stores no update"
-  said "; observed: rank: 0; sidecar $SIDECAR, weights $ADAPTER; fix: use the sidecar the ster tune command wrote beside these weights"
+  said "; observed: rank: 0; sidecar $SIDECAR, weights $ADAPTER; fix: use the sidecar the $OWN_PROGRAM tune command wrote beside these weights"
   passed a_sidecar_declaring_rank_zero_is_refused
 }
 

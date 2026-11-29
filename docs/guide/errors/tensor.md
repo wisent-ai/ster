@@ -15,7 +15,7 @@ is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/tensor.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -34,7 +34,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** run again with fewer rows at once (a lower --batch-size or --max-sequence) or after other work on the device ends, or with --device cpu, where host memory holds the tensors
 - **Code:** `infra_down`, exit 69; retrying unchanged can help
-- **Test:** `tests/runtime/tensor.sh::an_accelerator_out_of_memory_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::an_accelerator_out_of_memory_is_refused`
 
 <a id="ster-tensor-backend-unbuilt"></a>
 
@@ -45,7 +45,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** run again with --device cpu, or install the Ster release built with the backend this machine's accelerator needs
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::a_backend_this_build_lacks_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::a_backend_this_build_lacks_is_refused`
 
 <a id="ster-tensor-dtype-unsupported"></a>
 
@@ -56,7 +56,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** run again with --precision f32, which every kernel takes, or on a device whose kernels take the precision asked for
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::an_operation_without_a_kernel_for_its_dtype_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::an_operation_without_a_kernel_for_its_dtype_is_refused`
 
 <a id="ster-tensor-tensors-misbuilt"></a>
 
@@ -67,7 +67,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the model: Ster built these tensors, so this is a defect of Ster, not of the input
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::tensors_that_do_not_fit_are_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::tensors_that_do_not_fit_are_refused`
 
 <a id="ster-tensor-layout-unsupported"></a>
 
@@ -78,7 +78,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the model: Ster built these tensors, so this is a defect of Ster, not of the input
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::a_view_the_kernel_does_not_take_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::a_view_the_kernel_does_not_take_is_refused`
 
 <a id="ster-tensor-backward-unsupported"></a>
 
@@ -89,7 +89,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the model: Ster built these tensors, so this is a defect of Ster, not of the input
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::a_gradient_through_an_inference_kernel_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::a_gradient_through_an_inference_kernel_is_refused`
 
 <a id="ster-tensor-tensor-storage-failed"></a>
 
@@ -100,7 +100,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** check the file the step names with `ls -ln` and that it was written whole; write it again with the ster command that writes it
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::a_tensor_file_candle_does_not_read_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::a_tensor_file_candle_does_not_read_is_refused`
 
 <a id="ster-tensor-tensor-failed-untold"></a>
 
@@ -111,4 +111,4 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** Candle's {variant} error: {error}; {within}
 - **Fix:** report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the model: Ster built these tensors, so this is a defect of Ster, not of the input
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/runtime/tensor.sh::an_error_candle_raises_as_a_message_is_refused`
+- **Test:** `tests/runtime/tensor/candle.sh::an_error_candle_raises_as_a_message_is_refused`

@@ -1,12 +1,13 @@
 //! The whole decoder: embeddings, the stack of blocks, the final norm and
 //! the head — plus the one entry every caller runs a forward pass through.
 
+mod batch;
 mod decode;
 mod embeddings;
 mod load;
 mod stack;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
 use candle_nn::{Embedding, Linear};
 use candle_transformers::models::llama::Config;
@@ -15,8 +16,8 @@ use crate::failures::lifted;
 use crate::lora::Adapters;
 
 use super::{
-    Architecture, Cache, ForwardOutput, Mode, Readout, SteeringPlan,
-    attention::attend::padded_causal_mask,
+    Architecture, Cache, ClampSession, ForwardOutput, Memory, Mode, Readout, SteeringPlan,
+    attention::attend::{packed_causal_mask, padded_causal_mask},
     deepseek4::HyperHead,
     depth::DepthMix,
     layer::{DecoderLayer, altup::StreamProjections, norm::Norm},
@@ -49,6 +50,8 @@ pub struct SteeringLlama {
     config: Config,
     architecture: Architecture,
     adapters: Adapters,
+    /// What each pass keeps for its backward pass and how it attends.
+    memory: Memory,
 }
 
 impl SteeringLlama {
@@ -62,6 +65,27 @@ impl SteeringLlama {
 
     pub fn architecture(&self) -> &Architecture {
         &self.architecture
+    }
+
+    /// Sets what every later pass keeps for its backward pass and how it
+    /// attends, refused when it cannot ([`Memory::admitted`]).
+    pub fn set_memory(&mut self, memory: Memory, model: &str) -> Result<()> {
+        let carried = [
+            self.streams.as_ref().map(|_| "Gemma 3n's AltUp streams"),
+            (self.architecture.hyper_connections.as_ref()).map(|_| "hyper-connection streams"),
+            self.depth_output.as_ref().map(|_| "attention residuals"),
+        ];
+        let architecture = &self.architecture;
+        let whole = [
+            (architecture.inkling.as_ref()).map(|_| "Inkling's relative-distance attention"),
+            (architecture.compressed.as_ref()).map(|_| "DeepSeek-V4's compressed attention"),
+            (architecture.sparse_index.as_ref()).map(|_| "DeepSeek Sparse Attention's indexer"),
+            (architecture.block_index.as_ref()).map(|_| "MiniMax Sparse Attention's indexer"),
+        ];
+        let streams = carried.into_iter().flatten().next();
+        memory.admitted(model, streams, whole.into_iter().flatten().next())?;
+        self.memory = memory;
+        Ok(())
     }
 
     pub fn forward(
@@ -82,6 +106,32 @@ impl SteeringLlama {
         )
     }
 
+    /// [`SteeringLlama::forward`] with `clamp`, when given, holding every
+    /// concept it bounds to its threshold on the state its layer writes, at
+    /// every position of this pass (the whole prompt on a generation's first
+    /// pass, the one sampled token on each pass after it), after any
+    /// steering vector there is added. `None` is `forward` exactly.
+    pub fn forward_clamped(
+        &self,
+        tokens: &Tensor,
+        index_pos: usize,
+        cache: &mut Cache,
+        steering: Option<&SteeringPlan>,
+        clamp: Option<&mut ClampSession>,
+    ) -> Result<ForwardOutput> {
+        self.decode(
+            tokens,
+            index_pos,
+            cache,
+            steering,
+            clamp,
+            &[],
+            None,
+            Mode::DECODE,
+        )
+        .map_err(lifted)
+    }
+
     /// `mode` picks the kernels, the adapter route and the readout; every
     /// other argument is unchanged. A refusal a layer declared comes out as
     /// that refusal.
@@ -99,100 +149,12 @@ impl SteeringLlama {
             index_pos,
             cache,
             steering,
+            None,
             capture_layers,
             None,
             mode,
         )
         .map_err(lifted)
-    }
-
-    /// A batch of unequal-length sequences in a single pass.
-    ///
-    /// `tokens` is `[batch, sequence]` and `lengths` says how many of each
-    /// row's columns are real; everything past a row's length is filler the
-    /// caller stacked to make the rectangle. The logits come back
-    /// `[batch, sequence, vocab]` — a full rectangle, of which only the first
-    /// `lengths[row]` rows of each slab mean anything.
-    ///
-    /// **Padding sits on the right**, and both consequences are load-bearing.
-    /// The first is positional: with no key-value cache every column `j` is
-    /// absolute position `j`, so right padding leaves every real token at the
-    /// position it would have held alone, and the one shared rotation of
-    /// positions `0..sequence` is correct for all rows at once. Left padding would
-    /// shift each row's real tokens by its own pad count, which no scalar
-    /// `index_pos` can express and which this decoder has no per-row position
-    /// argument to carry. The second is what the caller must then do: a row's
-    /// real logits are rows `0..lengths[row]` of its slab, so a loss slices
-    /// each row from the front and stops at its own length rather than
-    /// slicing a common window off the end. (Left padding is the right choice
-    /// for batched *decoding*, where aligning every row's last real token at
-    /// the final column is what lets one cached step serve the whole batch.
-    /// This path has no cache and never decodes.)
-    ///
-    /// Refusals, rather than a plausible-looking loss over filler: a batch
-    /// with no rows or no columns, a `lengths` that does not describe every
-    /// row, a row claiming more tokens than the batch is wide, a row claiming
-    /// none at all, a batch wider than the positions the model was built for, a readout of one
-    /// last position, and a key-value cache.
-    ///
-    /// Activations are not captured here. Capture is defined as row zero's
-    /// final column, which in a padded batch is filler, and a per-row capture
-    /// is a different feature than the one the steering path asked for.
-    pub fn forward_batch(
-        &self,
-        tokens: &Tensor,
-        lengths: &[usize],
-        cache: &mut Cache,
-        steering: Option<&SteeringPlan>,
-        mode: Mode,
-    ) -> Result<ForwardOutput> {
-        let (batch, sequence) = tokens.dims2()?;
-        // Every caller is `Runtime::forward_rows`, which pads encoded rows
-        // (each of at least one token) to the longest, never past the limit
-        // its run clamped to `max_position_embeddings`, with no cache and a
-        // readout of every position: each of these is a defect of a caller,
-        // not of anything a run was given.
-        let filled = batch > 0 && sequence > 0;
-        assert!(
-            filled,
-            "a batched forward needs at least one row of at least one token"
-        );
-        assert_eq!(
-            lengths.len(),
-            batch,
-            "a batched forward gets one length per row"
-        );
-        assert!(
-            !cache.use_kv_cache,
-            "a batched forward cannot share one key-value cache across rows"
-        );
-        assert!(
-            sequence <= self.config.max_position_embeddings,
-            "a batch {sequence} tokens wide exceeds the {} positions this model was built for",
-            self.config.max_position_embeddings
-        );
-        assert!(
-            !matches!(mode.readout, Readout::LastPosition),
-            "a batched forward cannot read one last position, because every row ends somewhere else"
-        );
-        let fitted = lengths
-            .iter()
-            .all(|&length| length > 0 && length <= sequence);
-        assert!(fitted, "every row of a batch holds tokens and fits its width");
-        let full = padded_causal_mask(lengths, sequence, None, None, tokens.device())?;
-        let windowed = match self.architecture.sliding_window {
-            Some(window) if self.architecture.sliding_layers != 0 => Some(padded_causal_mask(
-                lengths,
-                sequence,
-                Some(window),
-                self.architecture.chunk_lookback,
-                tokens.device(),
-            )?),
-            _ => None,
-        };
-        let masks = BatchMasks { full, windowed };
-        self.decode(tokens, 0, cache, steering, &[], Some(&masks), mode)
-            .map_err(lifted)
     }
 }
 

@@ -7,8 +7,8 @@
 # One real run writes a checkpoint every 3 of its 8 steps, so its newest
 # checkpoint stands 6 steps into the first pass; each resume test copies
 # that directory, breaks one thing in the copy (the state removed or
-# rewritten, the tensors replaced by another run's) and resumes from it.
-# Every refusal exits 1.
+# rewritten, the tensors replaced by another run's or written again by hand
+# in F16) and resumes from it. Every refusal exits 1.
 #
 # Usage: tests/tuning/runs/checkpoint.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 AREA=checkpoint
@@ -108,7 +108,7 @@ a_checkpoint_without_its_state_is_refused() {
   broken stateless
   rm "$STEP/state.json"
   resume 1 "$CHECKPOINT"
-  said "Error: reading checkpoint state $STEP/state.json: the step directory latest names holds no state.json: Ster did not finish writing it there, or it was edited by hand; observed: path: $STEP/state.json (absent); its directory $STEP; the system answered: "
+  said "Error: reading checkpoint state $STEP/state.json: the step directory latest names holds no state.json: $OWN_NAME did not finish writing it there, or it was edited by hand; observed: path: $STEP/state.json (absent); its directory $STEP; the system answered: "
   passed a_checkpoint_without_its_state_is_refused
 }
 
@@ -116,7 +116,7 @@ a_state_that_is_not_json_is_refused() {
   broken not-json
   echo nope >"$STEP/state.json"
   resume 1 "$CHECKPOINT"
-  said "Error: reading the checkpoint state $STEP/state.json: it is not JSON, and the checkpoint state is the state.json a ster tune run writes into each step directory of its --checkpoint: it is another kind of file, or one broken by hand; observed: path: $STEP/state.json (a file, 5 bytes, "
+  said "Error: reading the checkpoint state $STEP/state.json: it is not JSON, and the checkpoint state is the state.json a $OWN_PROGRAM tune run writes into each step directory of its --checkpoint: it is another kind of file, or one broken by hand; observed: path: $STEP/state.json (a file, 5 bytes, "
   passed a_state_that_is_not_json_is_refused
 }
 
@@ -124,7 +124,7 @@ a_state_of_another_kind_is_refused() {
   broken other-kind
   jq '.kind = "other"' "$ROOT/good/$GOOD_STEP/state.json" >"$STEP/state.json"
   resume 1 "$CHECKPOINT"
-  said "Error: reading checkpoint state $STEP/state.json: $STEP/state.json says it is \"other\", not a ster tune checkpoint; observed: kind: \"other\""
+  said "Error: reading checkpoint state $STEP/state.json: $STEP/state.json says it is \"other\", not a $OWN_PROGRAM tune checkpoint; observed: kind: \"other\""
   passed a_state_of_another_kind_is_refused
 }
 
@@ -167,6 +167,28 @@ checkpoint_tensors_of_another_rank_are_refused() {
   said " of $STEP/tensors.safetensors has another shape than this run trains: the checkpoint was written with another rank, target width or model; observed: "
   said ": stored ["
   passed checkpoint_tensors_of_another_rank_are_refused
+}
+
+# The good checkpoint's tensors written again by hand in F16, which no Ster
+# run writes: the same keys and shapes, two zero bytes a value.
+checkpoint_tensors_of_another_dtype_are_refused() {
+  broken dtype
+  header "$ROOT/good/$GOOD_STEP/tensors.safetensors" | jq -c 'del(.__metadata__) | to_entries
+    | sort_by(.value.data_offsets[0])
+    | reduce .[] as $t ({offset: 0, tensors: {}};
+        (($t.value.shape | reduce .[] as $d (1; . * $d)) * 2) as $size
+        | .tensors[$t.key] = {dtype: "F16", shape: $t.value.shape, data_offsets: [.offset, .offset + $size]}
+        | .offset += $size)' >"$ROOT/dtype.json"
+  dd if=/dev/zero of="$ROOT/dtype.data" bs="$(jq .offset "$ROOT/dtype.json")" count=1 2>/dev/null
+  safetensors "$STEP/tensors.safetensors" "$(jq -c .tensors "$ROOT/dtype.json")" "$ROOT/dtype.data"
+  before=$(cksum <"$ROOT/sft/adapter.safetensors")
+  resume 1 "$CHECKPOINT"
+  said "Error: reading the tensors of checkpoint $STEP: var/"
+  said " of $STEP/tensors.safetensors is stored in another dtype than this run trains it in: $OWN_NAME checkpoints every adapter and optimizer moment in f32 whatever --precision maps the base at, so another tool rewrote the file; observed: var/"
+  said " F16, trained ["
+  said "] F32; fix: resume from a checkpoint directory a $OWN_NAME run wrote, or start the run without --resume"
+  [ "$(cksum <"$ROOT/sft/adapter.safetensors")" = "$before" ] || fail "a refused resume rewrote the adapter"
+  passed checkpoint_tensors_of_another_dtype_are_refused
 }
 
 checkpoint_tensors_of_more_targets_are_refused() {
@@ -230,6 +252,7 @@ a_checkpoint_of_another_run_is_refused
 checkpoint_tensors_that_are_not_safetensors_are_refused
 checkpoint_tensors_of_other_targets_are_refused
 checkpoint_tensors_of_another_rank_are_refused
+checkpoint_tensors_of_another_dtype_are_refused
 checkpoint_tensors_of_more_targets_are_refused
 a_position_past_its_pass_is_refused
 a_running_report_of_another_form_is_refused

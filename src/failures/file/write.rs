@@ -22,7 +22,7 @@ pub fn refusal(
     path: &Path,
     left: &str,
     error: &std::io::Error,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     let through = blocker(path);
     let cause = match error.kind() {
         ErrorKind::PermissionDenied => &DENIED,
@@ -82,7 +82,7 @@ pub static READ_ONLY: Cause = Cause {
     cause: "the file system holding {directory} is mounted read-only, so nothing on it can change",
     observed: "path: {path}; directory {directory} ({directory_state}); {left}; the system answered: {error}",
     remedy: "name a path on a file system mounted for writing (`mount` lists which are read-only)",
-    test: "tests/pairs/imports/file.sh::a_set_on_a_read_only_file_system_is_refused",
+    test: "tests/pairs/imports/mounts.sh::a_set_on_a_read_only_file_system_is_refused",
 };
 
 pub static FULL: Cause = Cause {
@@ -91,10 +91,10 @@ pub static FULL: Cause = Cause {
     usage: false,
     exit: None,
     failed: FAILED_STEP,
-    cause: "the disk holding {directory} has no room left for {path}, or the file passes the largest size it allows",
+    cause: "the disk holding {directory} has no room left for {path}, or {path} passes the largest size the file system or this process's file-size limit lets a file reach",
     observed: "path: {path} ({state}); directory {directory}; {left}; the system answered: {error}",
-    remedy: "free space on the disk holding {directory} (`df -h {directory}` shows it), then run the command again",
-    test: "tests/pairs/imports/file.sh::a_set_on_a_full_disk_is_refused",
+    remedy: "free space on the disk holding {directory} (`df -h {directory}` shows it), or raise this process's file-size limit (`ulimit -f` shows it), then run the command again",
+    test: "tests/pairs/imports/file.sh::a_set_larger_than_a_file_may_grow_is_refused",
 };
 
 pub static BELOW_FILE: Cause = Cause {

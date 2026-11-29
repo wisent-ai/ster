@@ -2,16 +2,16 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use ster::{
     ChatChoice, Precision,
-    workflow::{self, parse_layers},
+    workflow::{self, Position, parse_layers},
 };
 
 use super::super::ModelArgs;
 
 /// `ster extract`
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(in super::super) struct ExtractArgs {
     #[command(flatten)]
     model: ModelArgs,
@@ -30,9 +30,13 @@ pub(in super::super) struct ExtractArgs {
     chat_template: ChatChoice,
     /// Dtype the base weights are mapped at: f32, f16, or bf16. The
     /// exported activations are F32 either way; this is the width they
-    /// were computed in. bf16 needs --device metal.
+    /// were computed in. bf16 needs --device metal or cuda.
     #[arg(long, default_value = "f32", value_parser = Precision::parse)]
     precision: Precision,
+    /// The positions each prompt's states are kept at: last (the last
+    /// token) or mean (every token). Recorded in the output.
+    #[arg(long, default_value = "last")]
+    position: String,
 }
 
 pub(in super::super) fn extract(args: ExtractArgs) -> Result<()> {
@@ -43,14 +47,17 @@ pub(in super::super) fn extract(args: ExtractArgs) -> Result<()> {
         layers,
         chat_template,
         precision,
+        position,
     } = args;
-    // The prompt set is read before the weights, so a set that cannot be
-    // read is refused before the checkpoint is paid for.
+    // The positions and the prompt set are read before the weights, so a
+    // wrong one is refused before the checkpoint is paid for.
+    let position = Position::parse(&position)?;
+    position.check_pairless()?;
     let prompts = workflow::PromptSet::load(&input)?;
     let mut runtime = model.load_at(precision)?;
     runtime.set_chat_template(chat_template)?;
     let layers = parse_layers(&layers, runtime.layer_count())?;
-    workflow::extract(&runtime, &prompts, &output, &layers)?;
+    workflow::extract(&runtime, &prompts, &output, &layers, position)?;
     println!("{}", output.display());
     Ok(())
 }

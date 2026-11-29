@@ -2,6 +2,73 @@
 
 Part of the [changelog](../../../../CHANGELOG.md).
 
+- Image input for Wisent's own vision-language models. A Llama config
+  stating `image_token_id`, `projector_hidden_act` and a SigLIP-layout
+  `vision_config`, with `vision_tower.vision_model.*` and
+  `multi_modal_projector.*` tensors and a `preprocessor_config.json`, loads
+  its tower and projector beside the decoder. The exact keys, tensor names
+  and shapes, preprocessing, and image-token layout are on
+  `docs/guide/models/vision.md`, the page Zrodlo's pretraining writes to.
+  Preprocessing ports Pillow's fixed-point resampler bit for bit. The
+  tower's attention is its own (`src/model/vision/attention.rs`).
+  - `ster generate --image PATH` (repeatable) reads images before the
+    prompt.
+  - An SFT example may name `images`, relative to its set's file. Their
+    tokens count toward the sequence limit, and their features reach the
+    adapters' loss.
+  - `ster tune evaluate` refuses examples with images
+    (`ster.model.vision.images-unread`) rather than reading their tokens as
+    text.
+  - `ster tune sft --train-vision projector|tower` also trains LoRA on the
+    image path, using the decoder's adapter mechanics at the same rank and
+    alpha. `projector` adapts `multi_modal_projector.linear_{1,2}`; `tower`
+    also adapts every tower layer's `q/k/v/out_proj` and `mlp.fc1/fc2`.
+    - Pairs are written beside the decoder's in the artifact as
+      `{module}.a`/`{module}.b`. The sidecar lists them in `vision` and
+      `vision_modules`.
+    - The pairs attach with `--adapter`, and `tune merge` folds them into
+      `{module}.weight`.
+    - A merged vision checkpoint keeps its `preprocessor_config.json`.
+    - PEFT export refuses vision pairs (`ster.model.vision.unexportable`)
+      rather than dropping them.
+  - Pairs, decision requests and prompt-set entries may name `images`.
+    Relative paths are read from their file's directory.
+    - `ster tune dpo` (DPO and IPO), `tune reward`, `tune decide` and
+      `tune grpo` pass the images through every forward, and all take
+      `--train-vision`.
+    - DPO's and GRPO's frozen reference reads the stored tower without
+      vision adapters.
+    - `ster decide`, calibration and the decision benchmark read a
+      request's images too.
+    - GRPO encodes each prompt's images once per step, and the batched
+      engine shares that prompt's prefill across its group. A reward
+      artifact trained on pairs with images scores each completion after
+      its prompt's images; one trained on text is refused for prompts that
+      show any (`ster.tune.reward.images-unshown`).
+    - A refusal of a text that spells the image token
+      (`ster.model.vision.token-in-text`) names the image tokens it was
+      placing, the per-image run times the image count, or a conversation
+      turn's feature rows, and how often the text spells the token.
+    - Steering reads, projection, BiPO, the strength sweep, `extract`,
+      `converse` and `generate --prompts` read text only. They refuse
+      images (`ster.model.vision.pair-images-unread`,
+      `prompt-images-unread`).
+  - The resume fingerprint of `ster tune sft`, `dpo`, `reward`, `decide`
+    and `grpo` records each image's SHA-256, plus `train_vision` when it is
+    set. Neither key appears for a text-only run, so text checkpoints
+    resume as before.
+  - The vision failures are declared in
+    `src/failures/model/passes/vision.rs`.
+  - Refusals are `ster.model.vision.*` on `errors/model.md`.
+  - No test checks yet the preprocessing against hand-computed pixels, the
+    patch order and patch-embedding sums, the projector shapes, the adapter
+    sites, the `vision_config` reading, the splicing at the image tokens or
+    the vision refusals.
+  - Adds the `image` crate (PNG and JPEG only), locked by hand in
+    `Cargo.lock`. Its png chain reuses Ster's locked flate2 1.1.9,
+    crc32fast 1.5.0, miniz_oxide 0.8.9 and bitflags 2.13.1, which meet
+    png 0.18.1's requirements.
+
 - Main compiles again: the T5 block's clamp names `half::f16::MAX`, and
   `half` is now a declared dependency (candle-core does not re-export it);
   LongCat-Flash's loader passes the config path to the `zero_expert_type`
@@ -33,9 +100,9 @@ Part of the [changelog](../../../../CHANGELOG.md).
   expert layout (`layouts/modules.rs`, `sliced.rs`, `laid.rs`); GRPO's
   running totals move to `grpo/totals.rs`, the chat template's config reading
   to `chat/template/config.rs`, the request events to `request/events.rs`.
-- `tests/models/decoder.sh` provokes `ster.model.decoder.route-outside` on a
+- `tests/models/families/decoder.sh` provokes `ster.model.decoder.route-outside` on a
   copy of a tiny DeepSeek-V4 whose first routing table names expert 256;
-  `tests/models/hy_v4.sh` runs under its own home and Hub cache.
+  `tests/models/families/hy_v4.sh` runs under its own home and Hub cache.
 - The rotary tables, LFM2's short convolution, DeepSeek-V4's indexer and its
   attention loader, the delta-rule input loader and the artifact requests of
   `ster request vector/*` move to modules of their own, so none of those
@@ -49,7 +116,7 @@ Part of the [changelog](../../../../CHANGELOG.md).
   outside Apertus' dense feed-forward, and Solar skip connections that blend
   before any layer keeps a state. A DeepSeek-V3.2 config without
   `q_lora_rank` used to stop on a missing `kv_a_proj_with_mqa` tensor.
-  `tests/models/settings.sh` provokes the indexer refusals.
+  `tests/models/loading/settings.sh` provokes the indexer refusals.
 - What a forward pass meets that only a defect of Ster could cause is a
   declared `ster.model.decoder` cause (`keys-unshared`, `shortcut-unopened`,
   `layer-form-unbuilt`, `ngram-rows`, `token-ids-unset`, `xielu-unheld`,
@@ -92,7 +159,7 @@ Part of the [changelog](../../../../CHANGELOG.md).
   weights that do not fit their config, an adapter target the family lacks
   (now exit 2), a family that holds no adapters, and an artifact trained for
   another model, width or purpose each name what failed, why, the state seen
-  and the fix. `tests/models/load.sh`, `adapter.sh`, `targets.sh` and
+  and the fix. `tests/models/loading/load.sh`, `adapter.sh`, `targets.sh` and
   `hub.sh` provoke them.
 - A setting a family's decoder cannot run is refused through the cause of its
   reason, where one cause (`settings-unrunnable`) used to carry the site's
@@ -101,7 +168,7 @@ Part of the [changelog](../../../../CHANGELOG.md).
   observed state is the site's sentence and what the config states for every
   key it names (`hidden_act: "tanh"`, `absent` for a key the config leaves
   out), where it used to print a fixed sentence about them.
-  `tests/models/settings.sh` provokes the four reasons `load.sh` does not.
+  `tests/models/loading/settings.sh` provokes the four reasons `load.sh` does not.
   The other causes whose observed state was a fixed sentence now carry what
   they saw too: weights that do not fit
   their config name the tensor, the shape the config gives it and the shape
@@ -142,18 +209,17 @@ Part of the [changelog](../../../../CHANGELOG.md).
   named the decoder's; its config is read through the
   shared key reader, so a key of another type is `key-mistyped` and one left
   out is `key-absent`, and its weights refuse as `ster.model.weights` does.
-  No loader builds it yet: choosing the decoder refuses `model_type: "t5"`
-  before any weight is read (`ster.model.config.family-unknown`).
+  The T5 loader (below) builds it from a `model_type: "t5"` checkpoint.
 - A Hugging Face Hub refusal names the request the Hub answered (`GET
   https://huggingface.co/api/models/<model>/revision/<revision>` or the
   file's `resolve` address, as the Hub client built it) beside its status
-  and the client's words. `tests/models/hub.sh` asserts it.
+  and the client's words. `tests/models/loading/hub.sh` asserts it.
 - Reading a checkpoint's tokenizer declares how it fails
   (`ster.model.tokenizer`): a tokenizer.json the library cannot read, an
   unreadable or non-JSON tokenizer_config.json or vocabulary, a vocabulary row
   out of form, a tiktoken vocabulary whose class is unnamed or unsupported,
   a BOS the config does not name or the vocabulary lacks, and special tokens
-  out of range or out of form; `tests/models/tokenizer.sh` provokes each. A
+  out of range or out of form; `tests/models/families/tokenizer.sh` provokes each. A
   row out of form is refused through the cause of its reason (a PLaMo row
   that is not JSON or holds no scored piece, a tiktoken row without a
   space, a token that is not base64, a rank that is not a token id), and so
@@ -169,8 +235,25 @@ Part of the [changelog](../../../../CHANGELOG.md).
   store through the cause of its reason (a bottlenecked query, two head
   shapes, value experts, latent attention, experts, no gate), each naming
   the targets asked for, where two causes carried the reason as text.
-  `tests/models/targets.sh` provokes six on tiny Hub checkpoints.
+  `tests/models/loading/targets.sh` provokes six on tiny Hub checkpoints.
 - A tokenizer.json or tokenizer_config.json that ends inside its JSON value
   is `ster.model.tokenizer.tokenizer-file-truncated` (cut short, fetch it
-  again), where it was refused as not JSON; `tests/models/tokenizer.sh`
+  again), where it was refused as not JSON; `tests/models/families/tokenizer.sh`
   provokes it.
+
+- GPTQ (4 and 8 bits, `gptq` and `gptq_v2`), AWQ (4-bit GEMM) and MXFP4
+  checkpoints load, dequantized into dense weights as they are mapped
+  (src/runtime/load/quantized/mod.rs,
+  [quantized checkpoints](../../../guide/models/quantized.md)); another
+  quantization is still refused (`ster.model.config.quantized`, reworded),
+  and new causes `quantized-setting` and `quantized-tensor` refuse a
+  setting that is not read and a packed tensor of another shape.
+  `tests/models/loading/quantized.sh`, `quantize.mjs`. Not built or run
+  here.
+
+- T5 checkpoints (`model_type: "t5"`, T5 v1.1 and FLAN-T5 included) load
+  as an encoder-decoder network: `ster generate` reads the prompt in the
+  encoder and writes the answer in the decoder, under steering, sampling
+  settings, stop texts and grammars, and every whole-sequence pass refuses
+  it by name (src/runtime/load/t5.rs, `tests/models/t5.sh`). Not built or
+  run here.

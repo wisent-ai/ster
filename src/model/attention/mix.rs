@@ -3,7 +3,7 @@
 //! LoopCoder's gated mix of two on its later passes), and the gates on the
 //! output before its projection.
 
-use candle_core::{DType, Tensor};
+use candle_core::{DType, IndexOp, Tensor};
 use candle_nn::Module;
 
 use super::super::{Cache, Mode};
@@ -139,11 +139,15 @@ impl Attention {
 
     /// `output` `[batch, heads, sequence, value_dim]` through the gates the
     /// family puts on it and the output projection, `[batch, sequence,
-    /// hidden]`.
+    /// hidden]`. When `cache` asks for the heads at `layer`, the first
+    /// row's last-position output before the projection is kept there,
+    /// `[heads, value_dim]`, with the projection's weight.
     pub(super) fn gated_output(
         &self,
         output: Tensor,
         hidden: &Tensor,
+        layer: usize,
+        cache: &mut Cache,
         mode: Mode,
     ) -> candle_core::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
@@ -171,6 +175,14 @@ impl Attention {
             }
             None => output,
         };
-        project(&self.output, self.output_adapter.as_ref(), &output, mode.route)
+        if let Some(capture) = cache.heads.as_mut().filter(|capture| capture.layers.contains(&layer)) {
+            let last = output
+                .i((0, sequence - 1))?
+                .to_dtype(DType::F32)?
+                .reshape((self.heads, self.value_dim))?;
+            let weight = crate::model::quantized_weights::weight(&self.output)?.to_dtype(DType::F32)?;
+            capture.outputs.insert(layer, (last, weight));
+        }
+        project(&self.output, self.output_adapter.chosen().as_ref(), &output, mode.route)
     }
 }

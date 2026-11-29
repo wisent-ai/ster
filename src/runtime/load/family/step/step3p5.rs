@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{Architecture, GateFunction, GlobalAttention, QueryKeyNorm, Scoring};
 use crate::runtime::load::family::experts::step::{step_experts, step_limits};
@@ -41,14 +43,14 @@ pub(in crate::runtime::load::family) fn step3p5(
         );
     };
     let windowed = listed_layers(types, layers, path)?;
-    if stated::<&serde_json::Map<String, Value>>(raw, "attention_other_setting", path)?.is_some() {
+    if stated::<&dane::Map<String, Value>>(raw, "attention_other_setting", path)?.is_some() {
         let kind = text(raw, "attention_other_setting.attention_type", path)?;
         if kind != Some("sliding_attention") {
             refused!(
                 Unimplemented,
                 in raw,
                 ["attention_other_setting"],
-                "{} states attention_other_setting for {kind:?} layers; Ster reads it for sliding_attention layers",
+                "{} states attention_other_setting for {kind:?} layers; {NAME} reads it for sliding_attention layers",
                 path.display()
             );
         }
@@ -58,7 +60,7 @@ pub(in crate::runtime::load::family) fn step3p5(
                 Unimplemented,
                 in raw,
                 ["attention_other_setting", "head_dim"],
-                "{} gives its sliding-window heads a head_dim other than {}; Ster builds both kinds one width",
+                "{} gives its sliding-window heads a head_dim other than {}; {NAME} builds both kinds one width",
                 path.display(),
                 architecture.head_dim
             );
@@ -74,7 +76,7 @@ pub(in crate::runtime::load::family) fn step3p5(
             Unimplemented,
             in raw,
             ["rope_scaling", "yarn_only_types"],
-            "{} scales the rotation of sliding-window layers too (yarn_only_types); Ster scales the full-attention rotation only",
+            "{} scales the rotation of sliding-window layers too (yarn_only_types); {NAME} scales the full-attention rotation only",
             path.display()
         );
     }
@@ -138,7 +140,7 @@ pub(in crate::runtime::load::family) fn step3p5(
             Unimplemented,
             in raw,
             ["layer_rope_theta", "rope_theta"],
-            "{} rotates its full-attention layers by more than one base; Ster rotates them all by one",
+            "{} rotates its full-attention layers by more than one base; {NAME} rotates them all by one",
             path.display()
         );
     }
@@ -163,7 +165,7 @@ pub(in crate::runtime::load::family) fn step3p5(
             Unimplemented,
             in raw,
             ["moe_router_activation"],
-            "{} declares moe_router_activation {other:?}; Ster implements sigmoid and softmax expert scores",
+            "{} declares moe_router_activation {other:?}; {NAME} implements sigmoid and softmax expert scores",
             path.display()
         ),
     };

@@ -42,7 +42,7 @@
 //! associating differently inside a wider kernel, which is the one difference
 //! a correct batch is allowed to make.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
 
 /// One optimizer step: the forwards it takes, in the order it takes them.
@@ -140,17 +140,45 @@ pub(crate) fn read_rows(
     rows_per_unit: usize,
     run: impl Fn(&[&[u32]]) -> Result<Tensor>,
 ) -> Result<Vec<Tensor>> {
+    read_rows_at(rows, batch, rows_per_unit, |_, pass| run(pass))
+}
+
+/// [`read_rows`] with each pass told where its first row sits in `rows`,
+/// for a run that hands a pass what belongs to its rows alone (an example's
+/// or a pair's images, [`row_images`]).
+pub(crate) fn read_rows_at(
+    rows: &[&[u32]],
+    batch: usize,
+    rows_per_unit: usize,
+    run: impl Fn(usize, &[&[u32]]) -> Result<Tensor>,
+) -> Result<Vec<Tensor>> {
     let stride = if batch <= 1 {
         1
     } else {
         batch * rows_per_unit.max(1)
     };
     let mut read = Vec::with_capacity(rows.len());
-    for pass in rows.chunks(stride) {
-        let output = run(pass)?;
+    for (number, pass) in rows.chunks(stride).enumerate() {
+        let output = run(number * stride, pass)?;
         for (index, ids) in pass.iter().enumerate() {
             read.push(row(&output, index, ids.len())?);
         }
     }
     Ok(read)
+}
+
+/// The images the rows `start..start + count` of one forward read, in row
+/// order: the forward's unit `u` is `sides` consecutive rows (one for an
+/// example, two for a pair's sides), and every row of it reads
+/// `pixels[slots[u]]`, its unit's preprocessed images.
+pub(crate) fn row_images<'a>(
+    pixels: &'a [Vec<Tensor>],
+    slots: &[usize],
+    sides: usize,
+    start: usize,
+    count: usize,
+) -> Vec<&'a Tensor> {
+    (start..start + count)
+        .flat_map(|row| &pixels[slots[row / sides]])
+        .collect()
 }

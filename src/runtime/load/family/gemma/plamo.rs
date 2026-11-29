@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use crate::names::NAME;
+
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Architecture, GateFunction, Names, QkvLayout, QueryKeyNorm};
 use crate::runtime::load::family::read::layers::{fits, listed_layers};
@@ -48,7 +50,7 @@ pub(in crate::runtime::load::family) fn plamo3(
             Unimplemented,
             in raw,
             ["linear_type"],
-            "{} declares a linear_type other than normal; Ster reads PLaMo 3's unquantized projections",
+            "{} declares a linear_type other than normal; {NAME} reads PLaMo 3's unquantized projections",
             path.display()
         );
     }
@@ -89,7 +91,7 @@ pub(in crate::runtime::load::family) fn plamo3(
                 )
             },
         )?;
-        let yarn = serde_json::json!({
+        let yarn = dane::json!({
             "rope_type": "yarn",
             "factor": factor,
             "beta_fast": PLAMO3_YARN_BETA_FAST,

@@ -2,7 +2,7 @@
 //! checkpoint Ster loaded, every requested layer as wide as the model and
 //! every activation finite.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::Runtime;
 use crate::failures::{fixture::output as causes, refuse};
