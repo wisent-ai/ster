@@ -1,26 +1,52 @@
 //! Running the model: one forward pass per shape a caller needs, and the
 //! hidden states a steering direction is read from.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_core::Tensor;
 
-use crate::model::{Cache, ForwardOutput, Mode, Network, Route, SteeringLlama, SteeringPlan};
+use crate::model::{
+    Cache, ForwardOutput, Images, Mode, Network, Route, SteeringLlama, SteeringPlan,
+};
 
 use super::{Runtime, requested_activations, validate_layers};
 
+mod activations;
+mod batch;
+#[path = "steering/compose.rs"]
+mod compose;
+#[path = "steering/condition.rs"]
+mod condition;
+#[path = "reads/embed.rs"]
+mod embed;
 mod encoder_decoder;
+mod engine;
 mod generate;
+pub mod grammar;
+#[path = "reads/heads.rs"]
+mod heads;
 #[path = "steering/positions.rs"]
 mod positions;
 mod rows;
+mod sampler;
+mod score;
 #[path = "steering/steer.rs"]
 mod steer;
+mod tools;
 
-pub use generate::{Completion, GenerationOptions};
+pub use engine::{
+    Engine, Finish, Finished, PoolSettings, PoolUsage, Reported, Stepped, Submission, Ticket,
+    check_engine,
+};
+pub use compose::{Reach, Steering, StrengthSpec, parse_scope};
+pub use condition::{Condition, ConditionReading};
+pub use generate::{Completion, GenerationOptions, check_shaping};
+pub use sampler::{LogitBias, Shaping};
+pub use grammar::{Constraint, Grammar, Shape};
+pub use heads::LayerHeads;
 
 /// What reaches the whole-sequence passes below, named in the refusal a T5
 /// checkpoint gets from them.
-const WHOLE_SEQUENCE: &str = "a whole-sequence pass (ster tune sft, dpo, grpo, reward, decide, bipo and evaluate, ster vector evaluate --strengths, and ster parity)";
+const WHOLE_SEQUENCE: &str = concat!("a whole-sequence pass (", crate::own_program!(), " tune sft, dpo, grpo, reward, decide, bipo and evaluate, ", crate::own_program!(), " vector evaluate --strengths, and ", crate::own_program!(), " parity)");
 
 impl Runtime {
     /// One differentiable forward over `ids`, returning logits `[1, n, vocab]`.
@@ -102,10 +128,39 @@ impl Runtime {
     /// An empty prefix is allowed and means every suffix is a whole prompt;
     /// an empty suffix is not, since there would be no position of its own
     /// to read.
+    ///
+    /// `steering`, when given, is added to the residual stream at every
+    /// position of the prefix and of each suffix, exactly as sampling adds it
+    /// to the prompt and to every token it draws (`ster generate --vector`),
+    /// so a steered decision reads the distribution a steered answer would
+    /// start from. `None` is the unsteered read.
     pub fn next_token_logits_after(
         &self,
         prefix: &[u32],
         suffixes: &[&[u32]],
+        steering: Option<&SteeringPlan>,
+    ) -> Result<Vec<Vec<f32>>> {
+        self.logits_after(prefix, suffixes, steering, None)
+    }
+
+    /// [`Runtime::next_token_logits_after`] with `images` filling the image
+    /// tokens of the shared prefix's pass, the only pass that reads them.
+    pub fn next_token_logits_after_images(
+        &self,
+        prefix: &[u32],
+        suffixes: &[&[u32]],
+        steering: Option<&SteeringPlan>,
+        images: Images,
+    ) -> Result<Vec<Vec<f32>>> {
+        self.logits_after(prefix, suffixes, steering, Some(images))
+    }
+
+    fn logits_after(
+        &self,
+        prefix: &[u32],
+        suffixes: &[&[u32]],
+        steering: Option<&SteeringPlan>,
+        images: Option<Images>,
     ) -> Result<Vec<Vec<f32>>> {
         // Every caller encodes each suffix through a path that refuses a
         // text the tokenizer turns into no tokens.
@@ -116,13 +171,16 @@ impl Runtime {
         let model = match &self.model {
             Network::Causal(model) => model,
             Network::EncoderDecoder(model) => {
-                return self.next_token_logits_encoder_decoder(model, prefix, suffixes);
+                return self.next_token_logits_encoder_decoder(model, prefix, suffixes, steering);
             }
         };
         let mut shared = self.cache(model, true)?;
+        if let Some(images) = images {
+            shared.set_images(images);
+        }
         if !prefix.is_empty() {
             let input = Tensor::new(prefix, &self.device)?.unsqueeze(0)?;
-            model.forward(&input, 0, &mut shared, None, &[])?;
+            model.forward(&input, 0, &mut shared, steering, &[])?;
         }
         suffixes
             .iter()
@@ -130,7 +188,7 @@ impl Runtime {
                 let mut cache = shared.clone();
                 let input = Tensor::new(*suffix, &self.device)?.unsqueeze(0)?;
                 let logits = model
-                    .forward(&input, prefix.len(), &mut cache, None, &[])?
+                    .forward(&input, prefix.len(), &mut cache, steering, &[])?
                     .into_logits(Mode::DECODE.readout)?;
                 Ok(logits.squeeze(0)?.to_vec1::<f32>()?)
             })
@@ -167,6 +225,18 @@ impl Runtime {
     /// backward pass would then walk tensors that no longer correspond to the
     /// input being scored.
     fn forward_once(&self, ids: &[u32], mode: Mode, empty: &str) -> Result<ForwardOutput> {
+        self.forward_once_images(ids, mode, empty, None)
+    }
+
+    /// [`Runtime::forward_once`] with `images`, when given, filling the
+    /// sequence's image tokens.
+    pub(super) fn forward_once_images(
+        &self,
+        ids: &[u32],
+        mode: Mode,
+        empty: &str,
+        images: Option<Images>,
+    ) -> Result<ForwardOutput> {
         // Every caller hands ids an encode produced, and encoding refuses a
         // text the tokenizer turns into no tokens.
         if ids.is_empty() {
@@ -175,44 +245,10 @@ impl Runtime {
         let model = self.model.causal(WHOLE_SEQUENCE)?;
         let input = Tensor::new(ids, &self.device)?.unsqueeze(0)?;
         let mut cache = self.cache(model, false)?;
+        if let Some(images) = images {
+            cache.set_images(images);
+        }
         Ok(model.forward_pass(&input, 0, &mut cache, None, &[], mode)?)
-    }
-
-    /// The hidden states one prompt produces at the requested layers.
-    ///
-    /// This is the read behind `train`, `optimize`, `evaluate` and `extract`,
-    /// and it encodes through [`Runtime::encode_prompt`] for a reason that is
-    /// not symmetry. A direction is a displacement between two points in the
-    /// residual stream, and where those points sit depends on the markers
-    /// around the text that produced them: under a template the model is
-    /// answering a user turn, without one it is continuing a document. Fitting
-    /// a direction from raw pair text and then adding it during a templated
-    /// decode measures one space and steers another.
-    pub fn activations(&self, prompt: &str, layers: &[usize]) -> Result<Vec<(usize, Vec<f32>)>> {
-        self.activations_steered(prompt, layers, None)
-    }
-
-    /// [`Runtime::activations`] read while `steering` is added to the
-    /// residual stream, so a caller can see where a steered run's states
-    /// land beside the unsteered ones. `None` is the unsteered read itself.
-    pub fn activations_steered(
-        &self,
-        prompt: &str,
-        layers: &[usize],
-        steering: Option<&SteeringPlan>,
-    ) -> Result<Vec<(usize, Vec<f32>)>> {
-        validate_layers(layers, self.layer_count())?;
-        let ids = self.encode_prompt(prompt)?;
-        let model = match &self.model {
-            Network::Causal(model) => model,
-            Network::EncoderDecoder(model) => {
-                return self.activations_encoder_decoder(model, &ids, layers, steering);
-            }
-        };
-        let input = Tensor::new(ids.as_slice(), &self.device)?.unsqueeze(0)?;
-        let mut cache = self.cache(model, false)?;
-        let output = model.forward(&input, 0, &mut cache, steering, layers)?;
-        requested_activations(output.activations, layers)
     }
 
     /// One prompt, tokenized the way this run has decided prompts are
@@ -221,10 +257,11 @@ impl Runtime {
     ///
     /// The rendered string already spells every marker the model expects, so
     /// the tokenizer is asked not to add its own — a second begin-of-sequence
-    /// would be a token no inference path ever produces.
+    /// would be a token no inference path ever produces. A render the
+    /// tokenizer turns into no tokens is refused as a bare prompt is.
     pub fn encode_prompt(&self, prompt: &str) -> Result<Vec<u32>> {
         match self.applied_template() {
-            Some(template) => self.tokenize(&template.prompt(prompt)?, false, "prompt"),
+            Some(template) => self.tokens(&template.prompt(prompt)?, false, "prompt"),
             None => self.encode(prompt),
         }
     }
@@ -232,7 +269,7 @@ impl Runtime {
 
 /// The refusal of `pass` handed rows of `lengths`, one of them empty or none
 /// at all, which no encode produces.
-fn empty_rows(pass: &str, lengths: &[usize]) -> anyhow::Error {
+fn empty_rows(pass: &str, lengths: &[usize]) -> wisent_errors::Fault {
     crate::failures::refuse(
         &crate::failures::model::decoder::ROWS_EMPTY,
         &[("pass", pass), ("lengths", &format!("{lengths:?}"))],

@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertGroups, ExpertLayout, LightningForm, LightningSpec, Names, QkvLayout,
@@ -54,7 +56,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["norm_head", "norm_softmax"],
-                    "{} normalises its output head (norm_head) or its softmax (norm_softmax); Ster implements Ling's plain lm_head",
+                    "{} normalises its output head (norm_head) or its softmax (norm_softmax); {NAME} implements Ling's plain lm_head",
                     path.display()
                 );
             }
@@ -77,7 +79,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["score_function"],
-                    "{} declares score_function {other:?}; Ster implements softmax and sigmoid expert scores",
+                    "{} declares score_function {other:?}; {NAME} implements softmax and sigmoid expert scores",
                     path.display()
                 ),
             };
@@ -140,7 +142,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())
@@ -199,7 +201,7 @@ pub(in crate::runtime::load::family) fn bailing_hybrid(
             Unimplemented,
             in raw,
             ["num_kv_heads_for_linear_attn", "num_attention_heads"],
-            "{} gives its lightning attention a key-value head count other than its {heads} heads; Ster runs it with one key and value per head",
+            "{} gives its lightning attention a key-value head count other than its {heads} heads; {NAME} runs it with one key and value per head",
             path.display()
         );
     }
@@ -210,7 +212,7 @@ pub(in crate::runtime::load::family) fn bailing_hybrid(
             Unimplemented,
             in raw,
             ["partial_rotary_factor", "head_dim", "qk_rope_head_dim"],
-            "{} rotates {rotated} components of each lightning head and {} of each latent one; Ster rotates both by one table",
+            "{} rotates {rotated} components of each lightning head and {} of each latent one; {NAME} rotates both by one table",
             path.display(),
             latent.rotated
         );

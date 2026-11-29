@@ -3,7 +3,9 @@
 # and what `ster generate` refuses before any weight is read
 # (`ster.generate`), on the four-layer fixture, whose context holds 256
 # positions: a token budget of zero is refused with exit status 2, a prompt
-# of 300 words, each one token, before anything is sampled; a --vector
+# of 300 words, each one token, before anything is sampled; a temperature
+# whose reciprocal f32 cannot hold (not a number, or below f32's smallest
+# normal number) with exit status 2, before anything is sampled; a --vector
 # without its --strength, a system turn that cannot be read or holds no
 # text, and answers whose file cannot be written.
 # Usage: tests/runtime/generate.sh   (STER selects the binary, default .build/kompilator/debug/ster)
@@ -26,6 +28,18 @@ a_prompt_past_the_context_is_refused() {
   generate 1 "$MODEL" "$long"
   said "Error: sampling a continuation: the prompt is 300 tokens, and this model's context holds fewer than 256; observed: prompt: 300 tokens; max_position_embeddings: 256"
   passed a_prompt_past_the_context_is_refused
+}
+
+a_temperature_past_f32_is_refused() {
+  run 2 generate --model "$MODEL" --prompt "describe the sea ." --max-new-tokens 1 --temperature NaN --seed 1
+  said "Error: sampling a continuation of $MODEL: the logits are scaled by 1/temperature in f32, and 1/NaN is not a number f32 holds (f32's largest is 3.4028235e38), so every scaled logit would be infinite or not a number and no token could be drawn; observed: --temperature NaN; 1/temperature: NaN; fix: give --temperature a number of at least f32's smallest normal number, 1.1754944e-38, or 0 to take the most likely token at every step"
+  [ -z "$out" ] || fail "a temperature past f32 was sampled: $out"
+  run 2 generate --model "$MODEL" --prompt "describe the sea ." --max-new-tokens 1 --temperature 1e-300 --seed 1
+  said "Error: sampling a continuation of $MODEL: the logits are scaled by 1/temperature in f32, and 1/1e-300 is not a number f32 holds (f32's largest is 3.4028235e38), so every scaled logit would be infinite or not a number and no token could be drawn; observed: --temperature 1e-300; 1/temperature: "
+  # 1/1e-300 in f64 lies within an ulp of 1e300; the refusal prints whichever it is.
+  said "; fix: give --temperature a number of at least f32's smallest normal number, 1.1754944e-38, or 0 to take the most likely token at every step"
+  [ -z "$out" ] || fail "a temperature past f32 was sampled: $out"
+  passed a_temperature_past_f32_is_refused
 }
 
 a_vector_without_its_strength_is_refused() {
@@ -64,6 +78,7 @@ an_empty_system_turn_is_refused
 answers_under_a_file_are_refused
 no_new_token_is_refused
 a_prompt_past_the_context_is_refused
+a_temperature_past_f32_is_refused
 
 touch "$ROOT/passed"
 echo "PASS" >>"$REPORT"

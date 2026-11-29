@@ -38,6 +38,7 @@ export WISENT_TELEMETRY_HOME="$ROOT/state"
 # The binary runs under this run's own home, never the operator's; the pair
 # set it misses lies inside that home, so the queued detail shows it as ~/.
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/xdg-state"
+export TMPDIR="$HOME"
 mkdir -p "$HOME"
 unset WISENT_TELEMETRY_COLLECTOR_URL DO_NOT_TRACK
 

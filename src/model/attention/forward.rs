@@ -56,7 +56,7 @@ impl Attention {
         )?;
         let mask = sparse.as_ref().or(mask);
         let output = self.mixed(&query, key, value, mask, index_pos, layer, cache, mode)?;
-        self.gated_output(output, hidden, mode)
+        self.gated_output(output, hidden, layer, cache, mode)
     }
 
     /// The query, `[batch, sequence, heads, head_dim]`, where this call's
@@ -73,30 +73,30 @@ impl Attention {
                 let query = match &self.query_bottleneck {
                     Some((down, norm)) => {
                         let narrowed = norm.forward(&down.forward(hidden)?, mode.pass)?;
-                        project(query, self.query_adapter.as_ref(), &narrowed, mode.route)?
+                        project(query, self.query_adapter.chosen().as_ref(), &narrowed, mode.route)?
                     }
-                    None => project(query, self.query_adapter.as_ref(), hidden, mode.route)?,
+                    None => project(query, self.query_adapter.chosen().as_ref(), hidden, mode.route)?,
                 };
-                let key = project(key, self.key_adapter.as_ref(), hidden, mode.route)?;
+                let key = project(key, self.key_adapter.chosen().as_ref(), hidden, mode.route)?;
                 // Gemma 4's full-attention layers under `attention_k_eq_v`
                 // take the value from the key projection, before any norm;
                 // K2-Horizon's routed layers from their value experts.
                 let value = match (value, &self.value_experts) {
                     (Some(value), _) => {
-                        project(value, self.value_adapter.as_ref(), hidden, mode.route)?
+                        project(value, self.value_adapter.chosen().as_ref(), hidden, mode.route)?
                     }
-                    (None, Some(experts)) => experts.forward(hidden)?,
+                    (None, Some(experts)) => experts.forward(hidden, mode.route)?,
                     (None, None) => key.clone(),
                 };
                 (query, key, value)
             }
             Projections::Latent(latent) => {
                 let (query, key, value, indexed) =
-                    latent.forward(hidden, self.heads, self.query_adapter.as_ref(), mode)?;
+                    latent.forward(hidden, self.heads, self.query_adapter.chosen().as_ref(), mode)?;
                 return Ok((query, KeyValue::Own(key, value), indexed));
             }
             Projections::QueryOnly { query, source } => {
-                let query = project(query, self.query_adapter.as_ref(), hidden, mode.route)?
+                let query = project(query, self.query_adapter.chosen().as_ref(), hidden, mode.route)?
                     .reshape((batch, sequence, self.heads, self.head_dim))?;
                 return Ok((query, KeyValue::Shared(*source), None));
             }

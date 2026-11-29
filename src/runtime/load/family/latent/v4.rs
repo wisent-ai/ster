@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, CompressYarn, CompressedSpec, ExpertLayout, Scoring, SharedExpert, SharedForm,
@@ -55,7 +57,7 @@ pub(in crate::runtime::load::family) fn deepseek_v4(
             )
         })
     };
-    stated::<&serde_json::Map<String, Value>>(raw, "compress_rates", path)?;
+    stated::<&dane::Map<String, Value>>(raw, "compress_rates", path)?;
     let rate = |kind: &str, default: usize| {
         whole_or(raw, &format!("compress_rates.{kind}"), default, path)
     };
@@ -121,7 +123,7 @@ pub(in crate::runtime::load::family) fn deepseek_v4(
                 Unimplemented,
                 in raw,
                 ["layer_types", "compress_ratios"],
-                "{} declares layer {layer} as {other:?}; Ster implements DeepSeek-V4's sliding_attention, compressed_sparse_attention and heavily_compressed_attention",
+                "{} declares layer {layer} as {other:?}; {NAME} implements DeepSeek-V4's sliding_attention, compressed_sparse_attention and heavily_compressed_attention",
                 path.display()
             ),
         }
@@ -276,7 +278,7 @@ pub(in crate::runtime::load::family) fn deepseek_v4(
             Unimplemented,
             in raw,
             ["scoring_func"],
-            "{} declares scoring_func {other:?}; Ster implements sqrtsoftplus, sigmoid and softmax",
+            "{} declares scoring_func {other:?}; {NAME} implements sqrtsoftplus, sigmoid and softmax",
             path.display()
         ),
     };

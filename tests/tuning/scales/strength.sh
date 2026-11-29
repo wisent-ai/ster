@@ -23,10 +23,10 @@ a_strength_that_is_not_finite_is_refused() {
 strengths_without_a_batch_are_refused() {
   # shellcheck disable=SC2086
   run 2 vector evaluate $EVALUATE --strengths 0.5,1 --max-sequence 64
-  said "Error: choosing the strength to add the steering artifact at: --strengths needs --batch-size; Ster assumes none; observed: --strengths given without --batch-size; fix: give --batch-size beside --strengths"
+  said "Error: choosing the strength to add the steering artifact at: --strengths needs --batch-size; $OWN_NAME assumes none; observed: --strengths given without --batch-size; fix: give --batch-size beside --strengths"
   # shellcheck disable=SC2086
   run 2 vector evaluate $EVALUATE --strengths 0.5,1 --batch-size 1
-  said "--strengths needs --max-sequence; Ster assumes none"
+  said "--strengths needs --max-sequence; $OWN_NAME assumes none"
   passed strengths_without_a_batch_are_refused
 }
 

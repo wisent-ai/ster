@@ -1,14 +1,16 @@
 //! Every top-level `ster` command and the flags it takes. The bodies live
 //! beside the surfaces they drive; this is the contract a person types.
 
-use clap::Subcommand;
+use argumenty::Verbs;
 
 use super::converse::ConverseArgs;
+use super::cert::CertCommand;
 use super::decide::{CalibrateArgs, DecideArgs};
 use super::decisions::DecisionsCommand;
 use super::errors::ErrorsCommand;
 use super::model::ModelCommand;
 use super::pairs::PairsCommand;
+use super::serve::ServeArgs;
 use super::star::StarCommand;
 use super::support::SupportCommand;
 use super::telemetry::TelemetryCommand;
@@ -17,7 +19,7 @@ use super::vectors::{ExtractArgs, GenerateArgs, OnboardingArgs, ParityArgs, Vect
 use super::workspace::WorkspaceCommand;
 use super::sources::SourcesArgs;
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum Command {
     /// Train, select, score, read, and compare steering vectors: the
     /// directions every steered run adds to the residual stream.
@@ -32,12 +34,21 @@ pub(super) enum Command {
     /// Compare this model's states after the final norm with the ones
     /// another implementation recorded for the same token ids.
     Parity(ParityArgs),
+    /// Write and check proof-carrying inference receipts: a response's
+    /// concept projections, clamped to their thresholds, under a canonical
+    /// SHA-256.
+    Cert {
+        #[command(subcommand)]
+        command: CertCommand,
+    },
     /// Play conversations between a model and a simulated user and write
     /// each as {"messages": [...]}: the rollout tune grpo --turns trains on,
     /// with no gradient.
     Converse(ConverseArgs),
-    /// List the data other tools keep that Ster reads, one adapter each,
-    /// named for its source, or say how many examples or pairs one file gives.
+    /// Answer OpenAI-style /v1/chat/completions and /v1/completions
+    /// requests over HTTP with one model, many requests sampled per pass.
+    Serve(ServeArgs),
+    #[command(about = concat!("List the data other tools keep that ", ster::own_name!(), " reads, one adapter each, named for its source, or say how many examples or pairs one file gives"))]
     Sources(SourcesArgs),
     /// Import existing contrastive data during first use, or replay the walkthrough.
     Onboarding(OnboardingArgs),
@@ -53,7 +64,7 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: DecisionsCommand,
     },
-    /// Import and inspect Ster's persistent local workspace.
+    #[command(about = concat!("Import and inspect ", ster::own_name!(), "'s persistent local workspace"))]
     Workspace {
         #[command(subcommand)]
         command: WorkspaceCommand,
@@ -79,29 +90,22 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: StarCommand,
     },
-    /// List, show and check every declared way a Ster functionality fails:
-    /// what failed, why, what is shown, what fixes it, its code, exit status
-    /// and test.
+    #[command(about = concat!("List, show and check every declared way a ", ster::own_name!(), " functionality fails: what failed, why, what is shown, what fixes it, its code, exit status and test"))]
     Errors {
         #[command(subcommand)]
         command: ErrorsCommand,
     },
-    /// Read and change what this installation reports to Ster's maintainers
-    /// when something fails, and send it: nothing until you answer, never
-    /// your files, prompts or command arguments.
+    #[command(about = concat!("Read and change what this installation reports to ", ster::own_name!(), "'s maintainers when something fails, and send it: nothing until you answer, never your files, prompts or command arguments"))]
     Telemetry {
         #[command(subcommand)]
         command: TelemetryCommand,
     },
-    /// Ask Ster's support for help, with Ster's version, this system's, this
-    /// installation's id and the last failure attached, and read the replies.
+    #[command(about = concat!("Ask ", ster::own_name!(), "'s support for help, with ", ster::own_name!(), "'s version, this system's, this installation's id and the last failure attached, and read the replies"))]
     Support {
         #[command(subcommand)]
         command: SupportCommand,
     },
-    /// Try every functionality Ster depends on, now, on this machine, and say
-    /// for each that it works, or what failed and how to fix it, or why it was
-    /// not tried; exits 1 when one failed.
+    #[command(about = concat!("Try every functionality ", ster::own_name!(), " depends on, now, on this machine, and say for each that it works, or what failed and how to fix it, or why it was not tried; exits 1 when one failed"))]
     Doctor {
         /// Print the findings as JSON.
         #[arg(long)]

@@ -12,6 +12,7 @@
 # Usage: tests/onboarding/state.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -20,7 +21,9 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_DATA_HOME="$ROOT/data"
-STATE="$ROOT/state/ster/first-use.json"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
+STATE="$ROOT/state/$OWN_ID/first-use.json"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 trap 'chmod -R u+w "$ROOT" 2>/dev/null || true' EXIT
@@ -63,8 +66,8 @@ a_state_of_another_journey_is_refused() {
   jq '.journey_version = "1999-01-01.1"' "$STATE" >"$ROOT/other.json"
   cp "$ROOT/other.json" "$STATE"
   run 1 onboarding
-  said "Error: reading the onboarding state $STATE: the state records another journey than the one this Ster walks: its journey_version is \"1999-01-01.1\", and this Ster's is \"2026-09-05.1\"; observed: path: $STATE; journey_version: \"1999-01-01.1\""
-  said "fix: run \`ster onboarding --reset\` to start this journey anew"
+  said "Error: reading the onboarding state $STATE: the state records another journey than the one this $OWN_NAME walks: its journey_version is \"1999-01-01.1\", and this $OWN_NAME's is \"2026-09-05.1\"; observed: path: $STATE; journey_version: \"1999-01-01.1\""
+  said "fix: run \`$OWN_PROGRAM onboarding --reset\` to start this journey anew"
   run 0 onboarding --reset
   [ "$(jq -r .journey_version "$STATE")" = 2026-09-05.1 ] || fail "--reset kept the other journey: $(cat "$STATE")"
   passed a_state_of_another_journey_is_refused
@@ -83,7 +86,7 @@ a_state_at_an_unknown_screen_is_refused() {
 a_state_that_is_not_json_is_refused() {
   printf 'nope' >"$STATE"
   run 1 onboarding
-  said "Error: reading the onboarding state $STATE: it is not JSON, and the onboarding state is the JSON \`ster onboarding\` writes there (\`ster onboarding --reset\` writes it anew): it is another kind of file, or one broken by hand; observed: path: $STATE (a file, 4 bytes, "
+  said "Error: reading the onboarding state $STATE: it is not JSON, and the onboarding state is the JSON \`$OWN_PROGRAM onboarding\` writes there (\`$OWN_PROGRAM onboarding --reset\` writes it anew): it is another kind of file, or one broken by hand; observed: path: $STATE (a file, 4 bytes, "
   [ "$(cat "$STATE")" = nope ] || fail "a refused run rewrote the state"
   run 0 onboarding --reset
   passed a_state_that_is_not_json_is_refused
@@ -100,9 +103,9 @@ a_state_directory_this_account_may_not_write_is_refused() {
   err=$(cat "$ROOT/stderr")
   printf '$ XDG_STATE_HOME=%s ster onboarding\nexit: %s\nstderr: %s\n\n' "$ROOT/closed-state" "$status" "$err" >>"$REPORT"
   [ "$status" -eq 1 ] || fail "a read-only state directory exited $status, expected 1: $err"
-  said "Error: creating the directory of the onboarding state $ROOT/closed-state/ster/first-use.json: this account may not change $ROOT/closed-state/ster or "
+  said "Error: creating the directory of the onboarding state $ROOT/closed-state/$OWN_ID/first-use.json: this account may not change $ROOT/closed-state/$OWN_ID or "
   said "; the progress shown is not kept, and the state that was there is unchanged; the system answered: "
-  [ ! -e "$ROOT/closed-state/ster" ] || fail "a refused run created $ROOT/closed-state/ster"
+  [ ! -e "$ROOT/closed-state/$OWN_ID" ] || fail "a refused run created $ROOT/closed-state/$OWN_ID"
   passed a_state_directory_this_account_may_not_write_is_refused
 }
 
@@ -123,7 +126,7 @@ a_walkthrough_without_a_home_is_refused() {
 # there once first-use.json exists is set aside; the runtime's own journey
 # state there is left as it is.
 progress_in_the_shared_journey_file_is_moved_out() {
-  shared="$ROOT/state/ster/onboarding.json"
+  shared="$ROOT/state/$OWN_ID/onboarding.json"
   mv "$STATE" "$shared"
   journey=$(jq -r .journey_id "$shared")
   run 0 onboarding
@@ -132,7 +135,7 @@ progress_in_the_shared_journey_file_is_moved_out() {
   cp "$STATE" "$shared"
   run 0 onboarding
   [ ! -e "$shared" ] || fail "a second copy of the progress stayed in the shared journey file"
-  [ -f "$ROOT/state/ster/first-use.previous.json" ] || fail "the second copy was not set aside as first-use.previous.json"
+  [ -f "$ROOT/state/$OWN_ID/first-use.previous.json" ] || fail "the second copy was not set aside as first-use.previous.json"
   printf '{"bundles":{},"progress":{},"events":{}}' >"$shared"
   run 0 onboarding
   [ "$(cat "$shared")" = '{"bundles":{},"progress":{},"events":{}}' ] || fail "the shared runtime's own state was changed: $(cat "$shared")"

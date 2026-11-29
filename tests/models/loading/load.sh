@@ -14,6 +14,7 @@
 # Usage: tests/models/loading/load.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -22,6 +23,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -133,7 +136,7 @@ a_config_that_is_not_json_is_refused() {
 a_config_naming_no_model_type_is_refused() {
   config no-type 'del(.model_type)'
   generate 1 "$COPY"
-  said "Error: reading the model type of $COPY/config.json: it states no model_type, and its architectures (absent) name no model class Ster reads in its place"
+  said "Error: reading the model type of $COPY/config.json: it states no model_type, and its architectures (absent) name no model class $OWN_NAME reads in its place"
   said "fix: use a Hugging Face checkpoint whose model_type is one of llama, "
   passed a_config_naming_no_model_type_is_refused
 }
@@ -150,10 +153,10 @@ a_model_type_that_is_not_text_is_refused() {
 an_unknown_model_type_is_refused() {
   config unknown-type '.model_type = "nope"'
   generate 1 "$COPY"
-  said "Error: choosing the decoder for $COPY/config.json: model architecture \"nope\" is unsupported by this Ster build"
+  said "Error: choosing the decoder for $COPY/config.json: model architecture \"nope\" is unsupported by this $OWN_NAME build"
   config t5 '.model_type = "t5" | .architectures = ["T5ForConditionalGeneration"]'
   generate 1 "$COPY"
-  said "Error: choosing the decoder for $COPY/config.json: model architecture \"t5\" is unsupported by this Ster build"
+  said "Error: choosing the decoder for $COPY/config.json: model architecture \"t5\" is unsupported by this $OWN_NAME build"
   said "observed: model_type: \"t5\""
   passed an_unknown_model_type_is_refused
 }
@@ -161,14 +164,14 @@ an_unknown_model_type_is_refused() {
 a_quantized_checkpoint_is_refused() {
   config quantized '.quantization_config = {"bits": 4}'
   generate 1 "$COPY"
-  said "is a quantized checkpoint (it declares quantization_config); Ster maps unquantized safetensors only; observed: quantization_config: {\"bits\":4}; fix: use the checkpoint it was quantized from"
+  said "is a checkpoint quantized by an unnamed method; $OWN_NAME dequantizes gptq (4 and 8 bits), awq (4 bits, its gemm layout) and mxfp4 as it maps the weights, and no other quantization; observed: quantization_config: {\"bits\":4}; fix: use the checkpoint it was quantized from, or a gptq, awq or mxfp4 quantization of it"
   passed a_quantized_checkpoint_is_refused
 }
 
 a_config_without_a_required_key_is_refused() {
   config no-width 'del(.hidden_size)'
   generate 1 "$COPY"
-  said "Error: reading the llama decoder's hidden_size from $COPY/config.json: $COPY/config.json states no hidden_size (nor n_embd, n_embed, d_model); Ster needs the llama decoder's hidden_size (a whole number)"
+  said "Error: reading the llama decoder's hidden_size from $COPY/config.json: $COPY/config.json states no hidden_size (nor n_embd, n_embed, d_model); $OWN_NAME needs the llama decoder's hidden_size (a whole number)"
   passed a_config_without_a_required_key_is_refused
 }
 
@@ -199,9 +202,9 @@ a_setting_ster_does_not_implement_is_refused() {
   config activation '.hidden_act = "tanh"'
   generate 1 "$COPY"
   said "Error: reading the decoder's settings from the checkpoint's config: the config states a variant of a setting "
-  said "that Ster's decoder for its family does not implement"
-  said "; observed: $COPY/config.json declares hidden_act \"tanh\" for its llama feed-forward; Ster implements silu"
-  said "; the config states hidden_act: \"tanh\", hidden_activation: absent, activation_function: absent, mlp_hidden_act: absent; fix: load a checkpoint of a variant Ster implements"
+  said "that $OWN_NAME's decoder for its family does not implement"
+  said "; observed: $COPY/config.json declares hidden_act \"tanh\" for its llama feed-forward; $OWN_NAME implements silu"
+  said "; the config states hidden_act: \"tanh\", hidden_activation: absent, activation_function: absent, mlp_hidden_act: absent; fix: load a checkpoint of a variant $OWN_NAME implements"
   passed a_setting_ster_does_not_implement_is_refused
 }
 

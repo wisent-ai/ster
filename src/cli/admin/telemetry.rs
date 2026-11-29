@@ -8,10 +8,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::Result;
-use clap::Subcommand;
-use serde_json::{Value, json};
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
+use dane::{Value, json};
 use ster::failures::{relay, telemetry as causes};
+use ster::names::PROGRAM;
 use wisent_errors::telemetry::{Level, Product, Telemetry};
 use wisent_errors::{Code, Failure};
 
@@ -19,12 +20,12 @@ use wisent_errors::{Code, Failure};
 /// Wisent's public collector unless `WISENT_TELEMETRY_COLLECTOR_URL` names
 /// another.
 const PRODUCT: Product = Product {
-    id: "ster",
+    id: ster::own_id!(),
     app_id: "ster-cli",
     version: env!("CARGO_PKG_VERSION"),
 };
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum TelemetryCommand {
     /// What this installation sends, where to, what waits, and how the last
     /// delivery went.
@@ -45,8 +46,7 @@ pub(super) enum TelemetryCommand {
     Export { file: PathBuf },
     /// Send every waiting event now.
     Flush,
-    /// Every kind of event Ster can send, the consent each needs and every
-    /// property it carries: what the privacy page shows.
+    #[command(about = concat!("Every kind of event ", ster::own_name!(), " can send, the consent each needs and every property it carries: what the privacy page shows"))]
     Events,
 }
 
@@ -56,7 +56,7 @@ pub(super) fn telemetry() -> Telemetry {
 
 /// The refusal wisent-errors' telemetry declared and handed back as
 /// `failure`, with `step`, what Ster was running, after its sentence.
-fn refusal(failure: Failure, step: &str) -> anyhow::Error {
+fn refusal(failure: Failure, step: &str) -> wisent_errors::Fault {
     relay(&failure, &causes::operations(), &causes::UNDECLARED, step)
 }
 
@@ -65,7 +65,7 @@ pub(super) fn run(command: TelemetryCommand) -> Result<()> {
     match command {
         TelemetryCommand::Status => {}
         TelemetryCommand::On { level } => {
-            let step = format!("`ster telemetry on --level {level}`");
+            let step = format!("`{PROGRAM} telemetry on --level {level}`");
             let level =
                 Level::parse(&level, PRODUCT.id).map_err(|failure| refusal(failure, &step))?;
             telemetry
@@ -74,22 +74,22 @@ pub(super) fn run(command: TelemetryCommand) -> Result<()> {
         }
         TelemetryCommand::Off => telemetry
             .set_level(Level::Off)
-            .map_err(|failure| refusal(failure, "`ster telemetry off`"))?,
+            .map_err(|failure| refusal(failure, concat!("`", ster::own_program!(), " telemetry off`")))?,
         TelemetryCommand::Show => {
             let queued = telemetry
                 .queued()
-                .map_err(|failure| refusal(failure, "`ster telemetry show`"))?;
+                .map_err(|failure| refusal(failure, concat!("`", ster::own_program!(), " telemetry show`")))?;
             return super::answer_document(&json!({ "events": queued }));
         }
         TelemetryCommand::Export { file } => {
-            let step = format!("`ster telemetry export {}`", file.display());
+            let step = format!("`{PROGRAM} telemetry export {}`", file.display());
             let events = telemetry
                 .export(&file)
                 .map_err(|failure| refusal(failure, &step))?;
             return super::answer_document(&json!({ "file": file, "events": events }));
         }
         TelemetryCommand::Flush => {
-            let step = "`ster telemetry flush`";
+            let step = concat!("`", ster::own_program!(), " telemetry flush`");
             let delivered = telemetry
                 .flush()
                 .map_err(|failure| refusal(failure, step))?;
@@ -106,7 +106,7 @@ pub(super) fn run(command: TelemetryCommand) -> Result<()> {
 
 /// wisent-errors' catalogue of every event, as `ster telemetry events`
 /// prints it: the queue takes only these, with exactly these properties.
-pub(crate) fn events_document() -> serde_json::Value {
+pub(crate) fn events_document() -> dane::Value {
     json!(
         wisent_errors::telemetry::EVENTS
             .iter()
@@ -128,7 +128,7 @@ pub(crate) fn events_document() -> serde_json::Value {
 /// stopped, is the declared refusal the CLI exits with.
 pub(crate) fn request_document(verb: &str, level: Option<&str>) -> Result<Value> {
     let telemetry = telemetry();
-    let step = format!("`ster request telemetry/{verb}`");
+    let step = format!("`{PROGRAM} request telemetry/{verb}`");
     match (verb, level) {
         ("set", Some(level)) => {
             let level =
@@ -173,13 +173,13 @@ pub(super) fn reports(command: &str) -> bool {
 
 /// Ask once, on a terminal, what may be sent.
 pub(super) fn ask() {
-    telemetry().ask("Ster");
+    telemetry().ask(ster::own_name!());
 }
 
 /// Queue what this run did, as the user agreed, and start the detached flush.
 /// Nothing here changes the run's exit status; a flush that cannot start is
 /// said on standard error, and its events stay queued for the next run.
-pub(crate) fn finish(started: &Started, error: Option<&anyhow::Error>, status: i32) {
+pub(crate) fn finish(started: &Started, error: Option<&wisent_errors::Fault>, status: i32) {
     if !reports(&started.command) {
         return;
     }
@@ -190,20 +190,21 @@ pub(crate) fn finish(started: &Started, error: Option<&anyhow::Error>, status: i
             None => {
                 let point = format!("ster.cli.{}", started.command.replace(' ', "."));
                 let failure =
-                    Failure::or_fallback(point, Code::Unknown, "ster").detail(format!("{error:#}"));
+                    Failure::or_fallback(point, Code::Unknown, ster::own_id!()).detail(format!("{error:#}"));
                 telemetry.failure(&failure, None);
             }
         }
     }
     telemetry.command(&started.command, status, started.at.elapsed());
     match std::env::current_exe() {
-        // A flush that cannot start is said on standard error by spawn_flush
-        // itself, and its events stay queued for the next run's flush.
         Ok(program) => {
-            telemetry.spawn_flush(&program, &["telemetry", "flush"]);
+            // discarded: spawn_flush has already said a sender that could not
+            // start on stderr, and the command ending here shows no state of
+            // its own to show it in.
+            let _ = telemetry.spawn_flush(&program, &["telemetry", "flush"]);
         }
         Err(error) => eprintln!(
-            "ster: {}",
+            "{PROGRAM}: {}",
             ster::failures::refuse(
                 &causes::PROGRAM_UNNAMED,
                 &[

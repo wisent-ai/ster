@@ -12,15 +12,16 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use clap::Subcommand;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
+use dane::Value;
 use ster::failures::{file, refuse, star as causes};
+use ster::names::PROGRAM;
 use wisent_onboarding_client::{
     JourneyError, ProductStarRequest, StarProduct, StarRequest, state_file,
 };
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum StarCommand {
     /// Where the request stands: counting, shown or dismissed.
     Status,
@@ -44,7 +45,7 @@ fn request(step: &str) -> Result<ProductStarRequest> {
     // move), never skipped: the runtime's StorageError (wisent-onboarding-client
     // 0.2.0) names the runtime's own storage, not this file's move.
     super::onboarding::state_path()?;
-    StarProduct::from_package("ster", "Ster", REPOSITORY)
+    StarProduct::from_package(ster::own_id!(), ster::own_name!(), REPOSITORY)
         .and_then(ProductStarRequest::new)
         .map_err(|error| refusal(step, &error))
 }
@@ -52,7 +53,7 @@ fn request(step: &str) -> Result<ProductStarRequest> {
 /// The declared refusal of `step` (`counting a run toward`, `reading`) when
 /// the onboarding runtime answered `error`: its kind decides the cause, its
 /// sentence is quoted beside the state file and what decides where it is.
-pub(crate) fn refusal(step: &str, error: &JourneyError) -> anyhow::Error {
+pub(crate) fn refusal(step: &str, error: &JourneyError) -> wisent_errors::Fault {
     let cause = match error {
         JourneyError::Storage(_) => &causes::STORAGE,
         JourneyError::Invalid(_) => &causes::INVALID,
@@ -62,7 +63,7 @@ pub(crate) fn refusal(step: &str, error: &JourneyError) -> anyhow::Error {
     let variable = |name: &str| {
         std::env::var_os(name).map_or_else(|| "unset".to_owned(), |value| value.to_string_lossy().into_owned())
     };
-    let (shown, state, directory, directory_state) = match state_file("ster") {
+    let (shown, state, directory, directory_state) = match state_file(ster::own_id!()) {
         Ok(path) => {
             let directory = path.parent().unwrap_or(Path::new("/")).to_path_buf();
             (
@@ -109,7 +110,7 @@ pub(super) fn observe() {
         Ok(request) => {
             request.observe_reporting();
         }
-        Err(refused) => eprintln!("ster: this run is not counted toward the GitHub star request: {refused}"),
+        Err(refused) => eprintln!("{PROGRAM}: this run is not counted toward the GitHub star request: {refused}"),
     }
 }
 

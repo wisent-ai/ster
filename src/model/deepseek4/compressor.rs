@@ -16,7 +16,7 @@ use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::super::{
     Cache, NormKind, Pass,
-    cache::RotaryTable,
+    cache::{RotaryTable, join_pair, joined, select_pair},
     layer::norm::{Norm, NormSpec},
 };
 use super::attention::rotate_trailing;
@@ -32,6 +32,33 @@ pub(in crate::model) struct CompressorState {
     /// The last window's first series, `kv` and `gate`, `[batch, rate,
     /// width]`.
     overlap: Option<(Tensor, Tensor)>,
+}
+
+impl CompressorState {
+    /// This state for the rows `indices` names, in that order.
+    pub(in crate::model) fn select_rows(&self, indices: &Tensor) -> candle_core::Result<Self> {
+        Ok(Self {
+            pending: select_pair(&self.pending, indices)?,
+            entries: self.entries.as_ref().map(|entries| entries.index_select(indices, 0)).transpose()?,
+            count: self.count,
+            overlap: select_pair(&self.overlap, indices)?,
+        })
+    }
+
+    /// The states of decodes standing at one position as one, their rows in
+    /// order: at one position every part has closed the same windows.
+    pub(in crate::model) fn join_rows(parts: &[&Self]) -> candle_core::Result<Self> {
+        let entries: Vec<&Tensor> = parts.iter().filter_map(|part| part.entries.as_ref()).collect();
+        let pending: Vec<_> = parts.iter().map(|part| &part.pending).collect();
+        let overlap: Vec<_> = parts.iter().map(|part| &part.overlap).collect();
+        Ok(Self {
+            pending: join_pair(&pending, "a compressor's pending tokens")?,
+            entries: joined(&entries, parts.len(), "a compressor's entries")?,
+            // fallback: no parts have counted no tokens.
+            count: parts.first().map(|part| part.count).unwrap_or_default(),
+            overlap: join_pair(&overlap, "a compressor's last window")?,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]

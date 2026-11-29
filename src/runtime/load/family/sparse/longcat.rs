@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use crate::names::NAME;
+
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Architecture, ExpertLayout, NgramSpec};
 use crate::runtime::load::family::experts::experts;
@@ -38,7 +40,7 @@ pub(in crate::runtime::load::family) fn longcat_ngram(
             OutOfRange,
             in raw,
             ["emb_split_num", "emb_neighbor_num"],
-            "{} declares {splits} n-gram splits over neighbourhoods of {neighbors}; Ster needs at least one split and a neighbourhood of two tokens",
+            "{} declares {splits} n-gram splits over neighbourhoods of {neighbors}; {NAME} needs at least one split and a neighbourhood of two tokens",
             path.display()
         );
     }
@@ -115,7 +117,7 @@ pub(in crate::runtime::load::family) fn longcat_flash(
             Unimplemented,
             in raw,
             ["attention_method"],
-            "{} declares attention_method {method:?}; Ster implements LongCat-Flash's MLA",
+            "{} declares attention_method {method:?}; {NAME} implements LongCat-Flash's MLA",
             path.display()
         );
     }
@@ -127,7 +129,7 @@ pub(in crate::runtime::load::family) fn longcat_flash(
                 Unimplemented,
                 in raw,
                 ["zero_expert_num", "zero_expert_type"],
-                "{} declares zero_expert_type {kind:?}; Ster implements identity zero experts",
+                "{} declares zero_expert_type {kind:?}; {NAME} implements identity zero experts",
                 path.display()
             );
         }

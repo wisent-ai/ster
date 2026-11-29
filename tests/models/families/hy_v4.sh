@@ -29,6 +29,8 @@ REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home and Hub cache, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 

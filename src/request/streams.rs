@@ -9,7 +9,7 @@ use ster::failures::{file, refuse, request};
 
 /// Refuses `operation` when its standard output reaches no reader (closed,
 /// or the null device): the refusal goes to stderr, the one stream left.
-pub(super) fn answerable(operation: &str) -> anyhow::Result<()> {
+pub(super) fn answerable(operation: &str) -> wisent_errors::Fallible<()> {
     match file::stdout_discarded() {
         None => Ok(()),
         Some(stdout) => Err(refuse(
@@ -25,7 +25,7 @@ pub(super) fn answerable(operation: &str) -> anyhow::Result<()> {
 
 /// `operation`'s body, read from standard input to its end; a directory
 /// redirected into it, or a stream that breaks, is refused by its own cause.
-pub(super) fn body(operation: &str) -> anyhow::Result<Vec<u8>> {
+pub(super) fn body(operation: &str) -> wisent_errors::Fallible<Vec<u8>> {
     let mut body = Vec::new();
     let Err(error) = io::stdin().read_to_end(&mut body) else {
         return Ok(body);

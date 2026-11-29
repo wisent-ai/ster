@@ -8,19 +8,19 @@ use wisent_errors::{Cause, Code, Operation};
 use super::LOAD_DOCS;
 
 /// What every refusal of a family that holds no adapters tells its reader.
-const STEER_INSTEAD: &str = "steer this model with a steering vector (`ster vector train --model {model}`), or train adapters on a checkpoint of a family with attention projections on every layer";
+const STEER_INSTEAD: &str = concat!("steer this model with a steering vector (`", crate::own_program!(), " vector train --model {model}`), or train adapters on a checkpoint of a family with attention projections on every layer");
 
 /// Each family reason's cause: what placing adapters met, and why that
 /// family holds no adapter on every layer.
 macro_rules! unadaptable {
-    ($name:ident, $id:literal, $why:literal, $test:literal) => {
+    ($name:ident, $id:literal, $why:expr, $test:literal) => {
         pub static $name: Cause = Cause {
             id: $id,
             code: Code::Config,
             usage: false,
             exit: None,
             failed: "placing LoRA adapters on {model}",
-            cause: concat!($why, "; Ster steers it but trains no adapters on it"),
+            cause: concat!($why, "; ", crate::own_name!(), " steers it but trains no adapters on it"),
             observed: "the family's {feature}; targets asked for: {targets}",
             remedy: STEER_INSTEAD,
             test: $test,
@@ -43,7 +43,7 @@ unadaptable!(
 unadaptable!(
     SHORTCUT_EXPERTS,
     "adapters-shortcut-experts",
-    "this model's layers each hold two attention and feed-forward pairs beside shortcut-connected experts (LongCat-Flash), so no projection sits at one name per Ster layer",
+    concat!("this model's layers each hold two attention and feed-forward pairs beside shortcut-connected experts (LongCat-Flash), so no projection sits at one name per ", crate::own_name!(), " layer"),
     "tests/models/loading/targets.sh::a_shortcut_experts_model_is_refused"
 );
 unadaptable!(
@@ -61,7 +61,7 @@ unadaptable!(
 unadaptable!(
     INKLING_PROJECTIONS,
     "adapters-inkling-projections",
-    "this model's attention and feed-forward are Inkling's own (wq_du, wk_dv, wv_dv, wo_ud, w13_dn, w2_md behind short convolutions), which Ster's adapters do not attach to",
+    concat!("this model's attention and feed-forward are Inkling's own (wq_du, wk_dv, wv_dv, wo_ud, w13_dn, w2_md behind short convolutions), which ", crate::own_name!(), "'s adapters do not attach to"),
     "tests/models/loading/targets.sh::an_inkling_model_is_refused"
 );
 unadaptable!(
@@ -76,12 +76,17 @@ unadaptable!(
     "this model's blocks include gated delta-rule mixers (Qwen3-Next's and Kimi-Linear's linear attention) with no attention projection to adapt on every layer",
     "tests/models/loading/targets.sh::a_delta_rule_model_is_refused"
 );
-unadaptable!(
-    STATE_SPACE,
-    "adapters-state-space",
-    "this model's blocks are state-space mixers (Mamba) with no attention or feed-forward projection to adapt",
-    "tests/models/loading/targets.sh::a_model_that_trains_no_adapters_is_refused"
-);
+pub static STATE_SPACE: Cause = Cause {
+    id: "adapters-state-space",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "placing LoRA adapters on {model}",
+    cause: "this model's blocks are state-space mixers (Mamba) with no attention or feed-forward projection to adapt; adapters on it sit on the mixers' input and output projections (state_in, state_out) alone",
+    observed: "the family's {feature}; targets asked for: {targets}",
+    remedy: concat!("adapt the mixers with --targets state_in,state_out, or steer this model with a steering vector (`", crate::own_program!(), " vector train --model {model}`)"),
+    test: "tests/models/loading/targets.sh::a_model_that_trains_no_adapters_is_refused",
+};
 
 /// Each target reason's cause: the projection asked for, and why the family
 /// stores no single tensor for it.
@@ -128,8 +133,20 @@ target_absent!(
 target_absent!(
     FEED_FORWARD_EXPERTS,
     "target-feed-forward-experts",
-    "its feed-forward is a mixture of experts, one gate, up and down projection per expert",
+    "its feed-forward is a mixture of experts, one gate, up and down projection per expert (expert_gate, expert_up and expert_down adapt every routed expert of a layer with one shared adapter)",
     "tests/models/loading/targets.sh::a_feed_forward_target_of_experts_is_refused"
+);
+target_absent!(
+    EXPERTS_ABSENT,
+    "target-experts-absent",
+    "its feed-forward has no routed experts reading the hidden state for one adapter to be shared by: a dense feed-forward, or latent experts that read a narrower state",
+    "tests/tuning/runs/adapters.sh::an_expert_target_on_a_dense_model_is_refused"
+);
+target_absent!(
+    STATE_ABSENT,
+    "target-state-absent",
+    "its blocks hold no Mamba state-space mixer for a state_in or state_out adapter to sit on (a Mamba-2 structured scan included, whose input projection is split among heads)",
+    "tests/tuning/runs/adapters.sh::a_state_target_on_an_attention_model_is_refused"
 );
 target_absent!(
     FEED_FORWARD_UNGATED,
@@ -161,6 +178,8 @@ pub static ADAPTERS: Operation = Operation {
         &VALUE_EXPERTS,
         &ATTENTION_LATENT,
         &FEED_FORWARD_EXPERTS,
+        &EXPERTS_ABSENT,
+        &STATE_ABSENT,
         &FEED_FORWARD_UNGATED,
     ],
 };

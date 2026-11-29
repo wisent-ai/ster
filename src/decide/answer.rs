@@ -3,12 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use dane::ToData;
 
 use super::{
     calibration::RAW_TEMPERATURE,
     prompt::LABELS,
     request::{Question, text_of},
+    rows::Steered,
 };
 
 /// The confidence of a distribution with nothing to be uncertain between: a
@@ -16,8 +17,8 @@ use super::{
 const CERTAIN: f64 = 1.0;
 
 /// One answer, tagged like the question that produced it.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[derive(Debug, Clone, ToData)]
+#[data(tag = "type", rename_all = "lowercase")]
 pub enum Answer {
     Choice {
         choice: String,
@@ -35,7 +36,7 @@ pub enum Answer {
     },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Usage {
     /// Prompt tokens over every rendering of every question.
     pub input_tokens: usize,
@@ -64,7 +65,7 @@ impl Usage {
 }
 
 /// The document `ster decide` prints.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Response {
     pub model: String,
     pub revision: Option<String>,
@@ -78,14 +79,18 @@ pub struct Response {
     pub permutations: usize,
     pub answers: BTreeMap<String, Answer>,
     /// Per-order detail for every question, present under `--explain`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub explain: Option<BTreeMap<String, Explanation>>,
+    /// The steering artifacts the model was read under, each with its
+    /// strength; absent from an unsteered decision.
+    #[data(skip_serializing_if = "Vec::is_empty")]
+    pub steering: Vec<Steered>,
     pub usage: Usage,
 }
 
 /// How one answer came about: the option texts in canonical order, and what
 /// the model said in each order it was shown them in.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Explanation {
     pub options: Vec<String>,
     pub orders: Vec<Order>,
@@ -93,7 +98,7 @@ pub struct Explanation {
 
 /// One order: the letter each canonical option wore, and the probability the
 /// model put on it in that order alone.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Order {
     pub letters: Vec<&'static str>,
     pub probabilities: Vec<f64>,

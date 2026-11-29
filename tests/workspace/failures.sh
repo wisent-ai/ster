@@ -7,7 +7,8 @@
 # workspace document that cannot be read, is not its document or is of
 # another schema, a workspace under a file, one that cannot be written (the
 # import is undone), an unknown set, an invalid or underivable name, a taken
-# name, a destination outside the index, a leftover staging file, selecting
+# name, a destination outside the index, a destination the commit finds
+# although the check before it did not, a leftover staging file, selecting
 # the active set, a copy that cannot be deleted (the set is kept, and removing
 # it works once the directory allows it), and a run without --pairs with no
 # active set, an active set the workspace does not hold, and one whose copy is
@@ -16,66 +17,16 @@
 # through `ster request workspace/import`, whose result carries the cause.
 #
 # Usage: tests/workspace/failures.sh   (STER selects the binary, default .build/kompilator/debug/ster)
-set -eu
-cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
-case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
-RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-ROOT="$PWD/target/real-tests/workspace/$RUN"
-mkdir -p "$ROOT/source"
-ROOT=$(cd "$ROOT" && pwd -P)
-REPORT="$ROOT/report.txt"
-SRC="$ROOT/source"
-WS="$ROOT/data/ster"
-export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
-echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
-echo "binary: $BIN" >>"$REPORT"
-trap 'chmod -R u+w "$ROOT" 2>/dev/null || true' EXIT
-
-fail() {
-  echo "FAIL: $*" | tee -a "$REPORT" >&2
-  exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
-}
-# run STATUS ARGS...: run ster with ARGS (after $PREFIX, and reading $STDIN,
-# when set), record it, and require exit STATUS.
-run() {
-  expected=$1
-  shift
-  set +e
-  out=$(${PREFIX:-} "$BIN" "$@" 2>"$ROOT/stderr" <"${STDIN:-/dev/null}")
-  status=$?
-  set -e
-  err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
-}
-said() {
-  case "$err" in
-    *"$1"*) ;;
-    *) fail "expected '$1' in the refusal, got: $err" ;;
-  esac
-}
-check() {
-  [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"
-  echo "ok: $1 = $2" >>"$REPORT"
-}
-fresh() {
-  chmod -R u+w "$ROOT/data" 2>/dev/null || true
-  rm -rf "$ROOT/data" "$ROOT/state" "$ROOT/home"
-  mkdir -p "$ROOT/home"
-}
-passed() { echo "ok: $1" >>"$REPORT"; }
-
-[ "$(id -u)" != 0 ] || fail "run as an ordinary account: root ignores the read-only directories these refusals need"
-cp docs/examples/pairs.json "$SRC/calm.json"
-jq '.pairs |= .[0:2]' "$SRC/calm.json" >"$SRC/other.json"
+AREA= . "$(dirname "$0")/harness.sh"
+# The command that reads the active pair set when --pairs is left out.
+INSPECT="pairs inspect --dedupe-bits 3 --dedupe-bands 4 --unbalanced-ratio 3"
 cp "$SRC/calm.json" "$SRC/---.json"
 a_workspace_without_a_home_is_refused() {
   fresh
   PREFIX="env -u HOME -u XDG_DATA_HOME"
   run 1 workspace show
   PREFIX=
-  said "locating the Ster workspace: neither XDG_DATA_HOME nor HOME is set; observed: XDG_DATA_HOME is unset; HOME is unset; fix: set XDG_DATA_HOME, or HOME, to the directory the workspace lives under"
+  said "locating the $OWN_NAME workspace: neither XDG_DATA_HOME nor HOME is set; observed: XDG_DATA_HOME is unset; HOME is unset; fix: set XDG_DATA_HOME, or HOME, to the directory the workspace lives under"
   [ ! -e "$WS" ] || fail "a refused run wrote $WS"
   passed a_workspace_without_a_home_is_refused
 }
@@ -84,7 +35,7 @@ an_unreadable_workspace_is_refused() {
   fresh
   mkdir -p "$WS/workspace.json"
   run 1 workspace show
-  said "reading the Ster workspace $WS/workspace.json: $WS/workspace.json is a directory, and the Ster workspace is one file; observed: path: $WS/workspace.json (a directory, "
+  said "reading the $OWN_NAME workspace $WS/workspace.json: $WS/workspace.json is a directory, and the $OWN_NAME workspace is one file; observed: path: $WS/workspace.json (a directory, "
   passed an_unreadable_workspace_is_refused
 }
 
@@ -93,8 +44,8 @@ a_workspace_that_is_not_its_document_is_refused() {
   mkdir -p "$WS"
   printf '{' >"$WS/workspace.json"
   run 1 workspace show
-  said "reading the Ster workspace $WS/workspace.json: it ends before its JSON value closes: it was cut short while it was written (a full disk, a process stopped midway); observed: path: $WS/workspace.json (a file, 1 bytes, "
-  said "; fix: write the Ster workspace again; it is the record Ster writes itself (restore it from a copy, or move it aside and import the pair sets again with \`ster workspace import\`)"
+  said "reading the $OWN_NAME workspace $WS/workspace.json: it ends before its JSON value closes: it was cut short while it was written (a full disk, a process stopped midway); observed: path: $WS/workspace.json (a file, 1 bytes, "
+  said "; fix: write the $OWN_NAME workspace again; it is the record $OWN_NAME writes itself (restore it from a copy, or move it aside and import the pair sets again with \`$OWN_PROGRAM workspace import\`)"
   check "the document is left as it was" "$(cat "$WS/workspace.json")" "{"
   passed a_workspace_that_is_not_its_document_is_refused
 }
@@ -104,7 +55,7 @@ a_workspace_of_another_schema_is_refused() {
   mkdir -p "$WS"
   printf '{"schema": "ster.workspace.v0"}' >"$WS/workspace.json"
   run 1 workspace select calm
-  said "reading the Ster workspace $WS/workspace.json: unsupported Ster workspace schema ster.workspace.v0; this ster reads ster.workspace.v1; observed: schema: ster.workspace.v0; fix: read it with the ster that wrote it"
+  said "reading the $OWN_NAME workspace $WS/workspace.json: unsupported $OWN_NAME workspace schema ster.workspace.v0; this $OWN_PROGRAM reads ster.workspace.v1; observed: schema: ster.workspace.v0; fix: read it with the $OWN_PROGRAM that wrote it"
   passed a_workspace_of_another_schema_is_refused
 }
 
@@ -114,8 +65,8 @@ a_workspace_under_a_file_is_refused() {
   PREFIX="env XDG_DATA_HOME=$ROOT/afile"
   run 1 workspace import "$SRC/calm.json"
   PREFIX=
-  said "creating the Ster workspace directory $ROOT/afile/ster/pairs: the path runs through a file: $ROOT/afile is not a directory, so nothing can be created below it; observed: path: $ROOT/afile/ster/pairs; $ROOT/afile: a file, 0 bytes, "
-  said "; nothing was written under $ROOT/afile/ster; the system answered: "
+  said "creating the $OWN_NAME workspace directory $ROOT/afile/$OWN_ID/pairs: the path runs through a file: $ROOT/afile is not a directory, so nothing can be created below it; observed: path: $ROOT/afile/$OWN_ID/pairs; $ROOT/afile: a file, 0 bytes, "
+  said "; nothing was written under $ROOT/afile/$OWN_ID; the system answered: "
   said "; fix: name a path that runs through directories only, or move $ROOT/afile out of the way"
   passed a_workspace_under_a_file_is_refused
 }
@@ -128,7 +79,7 @@ a_read_only_workspace_is_refused_and_the_import_undone() {
   run 1 workspace import "$SRC/other.json" --name second
   chmod 755 "$WS"  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html
   said "importing $SRC/other.json as second was undone: $WS/pairs/second.json was removed"
-  said "creating the draft of the Ster workspace $WS/workspace.json."
+  said "creating the draft of the $OWN_NAME workspace $WS/workspace.json."
   said ".tmp: this account may not change $WS or $WS/workspace.json."
   said "; nothing was written; $WS/workspace.json is unchanged; the system answered: "
   said "; fix: give this account write access to $WS (\`chmod u+w $WS\` as its owner), or name a path in a directory it may write"
@@ -140,10 +91,10 @@ a_read_only_workspace_is_refused_and_the_import_undone() {
 an_unknown_set_is_refused() {
   fresh
   run 1 workspace select ghost
-  said "finding pair set ghost: the Ster workspace holds no pair set named ghost; it holds none — import one with \`ster workspace import\`; observed: workspace: $WS/workspace.json; fix: name a set the workspace holds"
+  said "finding pair set ghost: the $OWN_NAME workspace holds no pair set named ghost; it holds none — import one with \`$OWN_PROGRAM workspace import\`; observed: workspace: $WS/workspace.json; fix: name a set the workspace holds"
   run 0 workspace import "$SRC/calm.json"
   run 1 workspace remove ghost
-  said "the Ster workspace holds no pair set named ghost; it holds calm; observed"
+  said "the $OWN_NAME workspace holds no pair set named ghost; it holds calm; observed"
   check "the set is still held" "$(jq -r '.pair_sets[].id' "$WS/workspace.json")" "calm"
   passed an_unknown_set_is_refused
 }
@@ -181,7 +132,7 @@ a_taken_name_is_refused_and_the_first_set_kept() {
   check "the cause names the CLI's exit status" "$(echo "$out" | jq -sr 'last | .json.cause.exit')" "1"
   check "the cause names the functionality that declares it" "$(echo "$out" | jq -sr 'last | .json.cause.functionality')" "ster.workspace.import"
   check "the cause links its line on the workspace page" "$(echo "$out" | jq -sr 'last | .json.cause.docs')" \
-    "https://github.com/wisent-ai/ster/blob/main/docs/guide/errors/workspace.md#ster-workspace-import-name-conflict"
+    "https://github.com/$OWN_OWNER_REPOSITORY/blob/main/docs/guide/errors/workspace.md#ster-workspace-import-name-conflict"
   check "the first set keeps its pairs" "$(jq '.pairs | length' "$WS/pairs/calm.json")" "8"
   check "the workspace document is unchanged" "$(cat "$WS/workspace.json")" "$before"
   passed a_taken_name_is_refused_and_the_first_set_kept
@@ -192,7 +143,7 @@ a_file_outside_the_index_is_not_replaced() {
   mkdir -p "$WS/pairs"
   printf '{}' >"$WS/pairs/calm.json"
   run 1 workspace import "$SRC/calm.json"
-  said "importing $SRC/calm.json as calm: the destination already exists outside the Ster workspace index; it was not replaced; observed: file: $WS/pairs/calm.json; fix: move $WS/pairs/calm.json out of the workspace, or import the set under another --name"
+  said "importing $SRC/calm.json as calm: the destination already exists outside the $OWN_NAME workspace index; it was not replaced; observed: file: $WS/pairs/calm.json; fix: move $WS/pairs/calm.json out of the workspace, or import the set under another --name"
   check "the file outside the index is kept" "$(cat "$WS/pairs/calm.json")" "{}"
   passed a_file_outside_the_index_is_not_replaced
 }
@@ -200,20 +151,34 @@ a_file_outside_the_index_is_not_replaced() {
 a_leftover_staging_file_is_refused() {
   fresh
   mkdir -p "$WS/pairs"
-  # The staging file carries the importing process's id: the shell names it
-  # with its own and hands that id to ster by exec.
-  set +e
-  sh -c 'touch "$1/.calm.$$.incoming"; exec "$2" workspace import "$3"' sh "$WS/pairs" "$BIN" "$SRC/calm.json" \
-    >"$ROOT/stdout" 2>"$ROOT/stderr" </dev/null
-  status=$?
-  set -e
-  err=$(cat "$ROOT/stderr")
-  printf '$ ster workspace import %s (staging file in place)\nexit: %s\nstderr: %s\n\n' "$SRC/calm.json" "$status" "$err" >>"$REPORT"
-  check "a leftover staging file refuses the import" "$status" "1"
-  said "staging the import of $SRC/calm.json as calm: a staging file of an earlier import that did not finish is in the way; observed: staging file: $WS/pairs/.calm."
-  said ".incoming: no workspace entry records it"
+  # The staging file carries the importing process's id.
+  BEFORE="touch \"$WS/pairs/.calm.\$\$.incoming\""
+  run_as_pid 1 workspace import "$SRC/calm.json"
+  BEFORE=
+  said "Error: staging the import of $SRC/calm.json as calm: a staging file of an earlier import that did not finish is in the way; observed: staging file: $WS/pairs/.calm.$pid.incoming; fix: remove $WS/pairs/.calm.$pid.incoming: no workspace entry records it"
+  [ -f "$WS/pairs/.calm.$pid.incoming" ] || fail "the refused import removed the staging file it did not write"
   [ ! -e "$WS/pairs/calm.json" ] || fail "the refused import wrote $WS/pairs/calm.json"
+  [ ! -e "$WS/workspace.json" ] || fail "the refused import wrote $WS/workspace.json"
   passed a_leftover_staging_file_is_refused
+}
+
+# A link whose target is missing is no destination to the check before the
+# copy is staged, which follows the link and finds nothing, and is one to the
+# commit, which links the staged copy into place: a destination written
+# between the two, made without a race.
+a_destination_appearing_mid_import_is_not_replaced() {
+  fresh
+  mkdir -p "$WS/pairs"
+  ln -s "$ROOT/nowhere.json" "$WS/pairs/calm.json"
+  run_as_pid 1 workspace import "$SRC/calm.json"
+  said "Error: importing $SRC/calm.json as calm: the destination appeared while the import was being committed; it was not replaced; observed: file: $WS/pairs/calm.json; $WS/pairs/.calm.$pid.incoming was removed; fix: move $WS/pairs/calm.json out of the workspace, or import the set under another --name"
+  check "the report says conflicting" "$(echo "$out" | jq -r .status)" "conflicting"
+  check "the report names the cause" "$(echo "$out" | jq -r .cause.id)" "destination-appeared"
+  check "the destination is the link it was" "$(readlink "$WS/pairs/calm.json")" "$ROOT/nowhere.json"
+  [ ! -e "$ROOT/nowhere.json" ] || fail "the refused import wrote through the link to $ROOT/nowhere.json"
+  [ ! -e "$WS/pairs/.calm.$pid.incoming" ] || fail "the refused import left its staging file"
+  [ ! -e "$WS/workspace.json" ] || fail "the refused import wrote $WS/workspace.json"
+  passed a_destination_appearing_mid_import_is_not_replaced
 }
 
 selecting_the_active_set_is_refused() {
@@ -246,7 +211,7 @@ a_copy_that_cannot_be_deleted_keeps_the_set() {
 a_run_without_pairs_and_no_active_set_is_refused() {
   fresh
   run 1 $INSPECT
-  said "choosing the pair set to read: no active Ster pair set; observed: the workspace holds none; fix: pass --pairs, select an imported set with \`ster workspace select <id>\`, or import one with \`ster workspace import\`"
+  said "choosing the pair set to read: no active $OWN_NAME pair set; observed: the workspace holds none; fix: pass --pairs, select an imported set with \`$OWN_PROGRAM workspace select <id>\`, or import one with \`$OWN_PROGRAM workspace import\`"
   passed a_run_without_pairs_and_no_active_set_is_refused
 }
 
@@ -256,7 +221,7 @@ an_active_set_the_workspace_does_not_hold_is_refused() {
   jq '.active_pair_set = "ghost"' "$WS/workspace.json" >"$ROOT/workspace.json"
   mv "$ROOT/workspace.json" "$WS/workspace.json"
   run 1 $INSPECT
-  said "choosing the pair set to read: the Ster workspace names ghost active but holds no pair set by that name; observed: it holds calm; fix: select a set it holds with \`ster workspace select <id>\`, or pass --pairs"
+  said "choosing the pair set to read: the $OWN_NAME workspace names ghost active but holds no pair set by that name; observed: it holds calm; fix: select a set it holds with \`$OWN_PROGRAM workspace select <id>\`, or pass --pairs"
   passed an_active_set_the_workspace_does_not_hold_is_refused
 }
 
@@ -265,7 +230,7 @@ an_active_set_whose_copy_is_gone_is_refused() {
   run 0 workspace import "$SRC/calm.json"
   mv "$WS/pairs/calm.json" "$ROOT/moved.json"
   run 1 $INSPECT
-  said "reading the active pair set calm: active Ster pair set is missing: $WS/pairs/calm.json; observed: the workspace records calm at $WS/pairs/calm.json; fix: import it again with \`ster workspace import\`"
+  said "reading the active pair set calm: active $OWN_NAME pair set is missing: $WS/pairs/calm.json; observed: the workspace records calm at $WS/pairs/calm.json; fix: import it again with \`$OWN_PROGRAM workspace import\`"
   passed an_active_set_whose_copy_is_gone_is_refused
 }
 
@@ -281,6 +246,7 @@ a_file_name_without_letters_needs_a_name
 a_taken_name_is_refused_and_the_first_set_kept
 a_file_outside_the_index_is_not_replaced
 a_leftover_staging_file_is_refused
+a_destination_appearing_mid_import_is_not_replaced
 selecting_the_active_set_is_refused
 a_copy_that_cannot_be_deleted_keeps_the_set
 a_run_without_pairs_and_no_active_set_is_refused

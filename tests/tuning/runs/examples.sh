@@ -99,13 +99,19 @@ rows_of_other_trainers_are_read_as_examples() {
   passed rows_of_other_trainers_are_read_as_examples
 }
 
-a_conversation_of_more_than_one_exchange_is_refused() {
+# A conversation is an example of every assistant turn it holds; one with
+# none trains nothing, and one of several exchanges needs the chat template
+# this fixture does not publish.
+a_conversation_without_an_assistant_turn_is_refused() {
+  jq -c '.examples[] | {messages: [{role: "user", content: .prompt}, {role: "tool", content: .completion}]}' "$ROOT/examples.json" >"$ROOT/unanswered.jsonl"
+  tune 1 sft "$SFT" --examples "$ROOT/unanswered.jsonl"
+  said "row 0 of example set $ROOT/unanswered.jsonl is no conversation an example trains on: it has no assistant turn to learn"
+  said "observed: row 0: turns user, tool"
   jq -c '.examples[] | {messages: [{role: "user", content: .prompt}, {role: "assistant", content: .completion}, {role: "user", content: .prompt}, {role: "assistant", content: .completion}]}' "$ROOT/examples.json" >"$ROOT/long.jsonl"
   tune 1 sft "$SFT" --examples "$ROOT/long.jsonl"
-  said "row 0 of example set $ROOT/long.jsonl is a conversation of other turns than one example's"
-  said "observed: row 0: turns user, assistant, user, assistant"
+  said "encoding a conversation of several turns: only the model's chat template knows how turns are delimited"
   no_adapter
-  passed a_conversation_of_more_than_one_exchange_is_refused
+  passed a_conversation_without_an_assistant_turn_is_refused
 }
 
 a_row_of_no_known_form_is_refused() {
@@ -125,7 +131,7 @@ an_example_with_an_empty_side_is_refused
 an_empty_system_prompt_is_refused
 a_system_prompt_without_a_chat_template_is_refused
 rows_of_other_trainers_are_read_as_examples
-a_conversation_of_more_than_one_exchange_is_refused
+a_conversation_without_an_assistant_turn_is_refused
 a_row_of_no_known_form_is_refused
 
 touch "$ROOT/passed"

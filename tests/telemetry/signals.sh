@@ -23,8 +23,10 @@ mkdir -p "$ROOT/home" "$ROOT/data"
 echo "revision: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 # Port 9, the IANA discard port: nothing is sent, every event stays queued.
-export WISENT_TELEMETRY_COLLECTOR_URL="http://127.0.0.1:9/api/analytics/mobile/collect"
+export WISENT_TELEMETRY_COLLECTOR_URL="http://[::1]:9/api/analytics/mobile/collect"
 unset DO_NOT_TRACK
 
 fail() {
@@ -39,10 +41,10 @@ ster() {
   echo "ster $* -> $status" >>"$REPORT"
 }
 # The properties of every queued event named $2, in the home $1's queue;
-# `ster telemetry show` prints the queue as one array of events.
+# `ster telemetry show` prints the queue as `{"events": [...]}`.
 queued() {
   WISENT_TELEMETRY_HOME="$1" "$BIN" telemetry show 2>/dev/null |
-    jq -c --arg name "$2" '[.[] | select(.eventName == $name) | .properties]'
+    jq -c --arg name "$2" '[.events[] | select(.eventName == $name) | .properties]'
 }
 
 export WISENT_TELEMETRY_HOME="$ROOT/usage"

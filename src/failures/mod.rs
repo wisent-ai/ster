@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use serde_json::Value;
+use dane::Value;
 use wisent_errors::{Cause, Operation};
 
 /// The page under docs/guide/errors/ an area's functionalities are listed
@@ -21,7 +21,9 @@ use wisent_errors::{Cause, Operation};
 macro_rules! page {
     ($area:literal) => {
         concat!(
-            "https://github.com/wisent-ai/ster/blob/main/docs/guide/errors/",
+            "https://github.com/",
+            crate::own_owner_repository!(),
+            "/blob/main/docs/guide/errors/",
             $area,
             ".md"
         )
@@ -32,6 +34,7 @@ macro_rules! page {
 mod candle;
 #[path = "catalog/catalogue.rs"]
 mod catalogue;
+pub mod cert;
 #[path = "asks/chat.rs"]
 pub mod chat;
 #[path = "catalog/check.rs"]
@@ -85,12 +88,13 @@ pub const FAILURE_EXIT: i32 = 1;
 
 /// The page that says how a refusal reads, which status it exits with, and
 /// which area page lists each functionality's causes.
-pub const DOCS: &str = "https://github.com/wisent-ai/ster/blob/main/docs/guide/errors.md";
+pub const DOCS: &str = concat!("https://github.com/", crate::own_owner_repository!(), "/blob/main/docs/guide/errors.md");
 
 /// Every functionality that declares how it fails.
 pub fn operations() -> Vec<&'static Operation> {
     let mut all = [
         catalogue::OPERATIONS,
+        cert::operations::OPERATIONS,
         chat::OPERATIONS,
         decide::OPERATIONS,
         file::OPERATIONS,
@@ -118,7 +122,7 @@ pub fn operations() -> Vec<&'static Operation> {
 
 /// The refusal `cause` declares, its `{name}` placeholders filled from
 /// `values`.
-pub fn refuse(cause: &'static Cause, values: &[(&str, &str)]) -> anyhow::Error {
+pub fn refuse(cause: &'static Cause, values: &[(&str, &str)]) -> wisent_errors::Fault {
     raise(cause, values, None)
 }
 
@@ -127,17 +131,17 @@ pub fn refuse(cause: &'static Cause, values: &[(&str, &str)]) -> anyhow::Error {
 pub fn refuse_from(
     cause: &'static Cause,
     values: &[(&str, &str)],
-    underneath: anyhow::Error,
-) -> anyhow::Error {
+    underneath: wisent_errors::Fault,
+) -> wisent_errors::Fault {
     raise(cause, values, Some(underneath))
 }
 
 fn raise(
     cause: &'static Cause,
     values: &[(&str, &str)],
-    underneath: Option<anyhow::Error>,
-) -> anyhow::Error {
-    anyhow::Error::new(Declared {
+    underneath: Option<wisent_errors::Fault>,
+) -> wisent_errors::Fault {
+    wisent_errors::Fault::new(Declared {
         cause,
         sentence: cause.sentence(values),
         fix: cause.fix(values),
@@ -149,13 +153,13 @@ fn raise(
 /// `the output it created was removed`) added to its declared sentence, so
 /// the refusal keeps its cause, its exit status and its fix and says this
 /// too. An error no cause declares yet keeps `context` as its context line.
-pub fn amend(error: anyhow::Error, context: impl fmt::Display) -> anyhow::Error {
+pub fn amend(error: wisent_errors::Fault, context: impl fmt::Display) -> wisent_errors::Fault {
     match error.downcast::<Declared>() {
         Ok(mut declared) => {
             declared.sentence = format!("{}; {context}", declared.sentence);
-            anyhow::Error::new(declared)
+            wisent_errors::Fault::new(declared)
         }
-        Err(error) => error.context(context.to_string()),
+        Err(error) => error.within(context.to_string()),
     }
 }
 
@@ -170,7 +174,7 @@ pub fn relay(
     operations: &[&'static Operation],
     undeclared: &'static Cause,
     step: &str,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     let named = failure.context.get("cause");
     let cause = named.and_then(|id| {
         operations
@@ -188,7 +192,7 @@ pub fn relay(
     let detail = failure.detail.as_deref().filter(|detail| !detail.is_empty());
     let remedy = failure.remedy.as_deref().filter(|remedy| !remedy.is_empty());
     match cause {
-        Some(cause) => anyhow::Error::new(Declared {
+        Some(cause) => wisent_errors::Fault::new(Declared {
             cause,
             sentence: match detail {
                 Some(detail) => format!("{detail}; it was {step}"),
@@ -219,15 +223,15 @@ pub fn relay(
 }
 
 /// The declared cause an error carries, wherever in its chain it was raised.
-pub fn declared(error: &anyhow::Error) -> Option<&Declared> {
+pub fn declared(error: &wisent_errors::Fault) -> Option<&Declared> {
     error
-        .chain()
+        .layers()
         .find_map(|cause| cause.downcast_ref::<Declared>())
 }
 
 /// The refusal a `check` answer with findings ends in, once the answer that
 /// lists them is printed; `None` when it found nothing.
-pub fn findings(answer: &Value) -> Option<anyhow::Error> {
+pub fn findings(answer: &Value) -> Option<wisent_errors::Fault> {
     let findings: Vec<&str> = answer["findings"]
         .as_array()
         .map_or_else(Vec::new, |all| all.iter().filter_map(Value::as_str).collect());
@@ -244,7 +248,7 @@ pub fn findings(answer: &Value) -> Option<anyhow::Error> {
 
 /// The status a command that ends in `error` exits with: the declared
 /// cause's, or [`FAILURE_EXIT`] for an error no cause declares yet.
-pub fn exit_code(error: &anyhow::Error) -> i32 {
+pub fn exit_code(error: &wisent_errors::Fault) -> i32 {
     declared(error).map_or(FAILURE_EXIT, Declared::exit_code)
 }
 

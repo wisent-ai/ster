@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use crate::names::NAME;
+
 use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::Architecture;
 use crate::runtime::load::family::read::list;
@@ -53,7 +55,7 @@ pub(in crate::runtime::load::family) fn layer_bases(
                 Unimplemented,
                 in raw,
                 ["layer_rope_theta", "rope_theta"],
-                "{} rotates full-attention layer {layer} by base {theta}, not rope_theta {}; Ster rotates every full-attention layer by rope_theta",
+                "{} rotates full-attention layer {layer} by base {theta}, not rope_theta {}; {NAME} rotates every full-attention layer by rope_theta",
                 path.display(),
                 llama.rope_theta
             );
@@ -62,7 +64,7 @@ pub(in crate::runtime::load::family) fn layer_bases(
                 Unimplemented,
                 in raw,
                 ["layer_rope_theta"],
-                "{} rotates sliding-window layers by more than one base in layer_rope_theta; Ster rotates them all by one",
+                "{} rotates sliding-window layers by more than one base in layer_rope_theta; {NAME} rotates them all by one",
                 path.display()
             );
         } else if sliding {

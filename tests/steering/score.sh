@@ -15,6 +15,7 @@
 # Usage: tests/steering/score.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/steering/score-$RUN"
@@ -25,6 +26,8 @@ TEXT="the sea is calm but the storm waves crash ."
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -88,7 +91,7 @@ check "the request answers the CLI's scores" "$(echo "$out" | jq -c '[.json.toke
 a_layer_the_artifact_lacks_is_refused() {
   run 2 vector score --model "$MODEL" --vector "$VECTOR" --layer 3 --input "$TEXT"
   refused "the artifact carries no vector at layer 3; it carries layers 1, 2"
-  refused "fix: give --layer one of 1, 2, or train a vector at layer 3 with ster vector train --layers 3"
+  refused "fix: give --layer one of 1, 2, or train a vector at layer 3 with $OWN_PROGRAM vector train --layers 3"
   run 2 vector score --model "$MODEL" --vector "$VECTOR" --layer 9 --input "$TEXT"
   refused "the artifact carries no vector at layer 9"
 }

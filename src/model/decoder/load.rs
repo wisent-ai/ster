@@ -2,7 +2,7 @@
 //! keeps them, the embeddings, the stack of layers, the final norm and the
 //! head.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use candle_nn::{Linear, VarBuilder, embedding};
 use candle_transformers::models::llama::Config;
 
@@ -175,6 +175,9 @@ impl SteeringLlama {
             config,
             architecture,
             adapters,
+            // Every pass attends whole and keeps its activations until a
+            // run asks otherwise (`SteeringLlama::set_memory`).
+            memory: Default::default(),
         })
     }
 }

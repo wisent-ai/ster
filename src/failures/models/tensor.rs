@@ -21,7 +21,7 @@ use super::{Declared, candle, declared, refuse_from};
 const DOCS: &str = page!("tensor");
 
 /// What every defect of Ster's own tensor code tells its reader to do.
-const REPORT: &str = "report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the model: Ster built these tensors, so this is a defect of Ster, not of the input";
+const REPORT: &str = concat!("report it at https://github.com/", crate::own_owner_repository!(), "/issues with the command, `", crate::own_program!(), " --version` and the model: ", crate::own_name!(), " built these tensors, so this is a defect of ", crate::own_name!(), ", not of the input");
 
 pub static DEVICE_REFUSED: Cause = Cause {
     id: "device-refused",
@@ -32,7 +32,7 @@ pub static DEVICE_REFUSED: Cause = Cause {
     cause: "the accelerator's backend (Metal or CUDA) refused the operation: it has no free memory left for the tensors, or its driver failed the kernel",
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: "run again with fewer rows at once (a lower --batch-size or --max-sequence) or after other work on the device ends, or with --device cpu, where host memory holds the tensors",
-    test: "tests/runtime/tensor.sh::an_accelerator_out_of_memory_is_refused",
+    test: "tests/runtime/tensor/candle.sh::an_accelerator_out_of_memory_is_refused",
 };
 
 pub static BACKEND_UNBUILT: Cause = Cause {
@@ -41,10 +41,10 @@ pub static BACKEND_UNBUILT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "{step}",
-    cause: "the tensors live on a device whose backend this build of Ster carries no kernels for",
+    cause: concat!("the tensors live on a device whose backend this build of ", crate::own_name!(), " carries no kernels for"),
     observed: "Candle's {variant} error: {error}; {within}",
-    remedy: "run again with --device cpu, or install the Ster release built with the backend this machine's accelerator needs",
-    test: "tests/runtime/tensor.sh::a_backend_this_build_lacks_is_refused",
+    remedy: concat!("run again with --device cpu, or install the ", crate::own_name!(), " release built with the backend this machine's accelerator needs"),
+    test: "tests/runtime/tensor/candle.sh::a_backend_this_build_lacks_is_refused",
 };
 
 pub static DTYPE_UNSUPPORTED: Cause = Cause {
@@ -56,7 +56,7 @@ pub static DTYPE_UNSUPPORTED: Cause = Cause {
     cause: "the device has no kernel for this operation at the dtype the weights are mapped at",
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: "run again with --precision f32, which every kernel takes, or on a device whose kernels take the precision asked for",
-    test: "tests/runtime/tensor.sh::an_operation_without_a_kernel_for_its_dtype_is_refused",
+    test: "tests/runtime/tensor/candle.sh::an_operation_without_a_kernel_for_its_dtype_is_refused",
 };
 
 pub static TENSORS_MISBUILT: Cause = Cause {
@@ -65,10 +65,10 @@ pub static TENSORS_MISBUILT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "{step}",
-    cause: "two tensors Ster combined do not fit each other (their shapes, dims, dtypes or devices differ, or an index falls outside one): Ster built them from the model's config and the input, and checks both before computing",
+    cause: concat!("two tensors ", crate::own_name!(), " combined do not fit each other (their shapes, dims, dtypes or devices differ, or an index falls outside one): ", crate::own_name!(), " built them from the model's config and the input, and checks both before computing"),
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: REPORT,
-    test: "tests/runtime/tensor.sh::tensors_that_do_not_fit_are_refused",
+    test: "tests/runtime/tensor/candle.sh::tensors_that_do_not_fit_are_refused",
 };
 
 pub static LAYOUT_UNSUPPORTED: Cause = Cause {
@@ -77,10 +77,10 @@ pub static LAYOUT_UNSUPPORTED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "{step}",
-    cause: "the operation needs its input laid out contiguously or with strides the kernel takes, and Ster handed it a view that is not",
+    cause: concat!("the operation needs its input laid out contiguously or with strides the kernel takes, and ", crate::own_name!(), " handed it a view that is not"),
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: REPORT,
-    test: "tests/runtime/tensor.sh::a_view_the_kernel_does_not_take_is_refused",
+    test: "tests/runtime/tensor/candle.sh::a_view_the_kernel_does_not_take_is_refused",
 };
 
 pub static BACKWARD_UNSUPPORTED: Cause = Cause {
@@ -92,7 +92,7 @@ pub static BACKWARD_UNSUPPORTED: Cause = Cause {
     cause: "the training step's backward pass reached an operation Candle computes no gradient for: a differentiable pass ran a fused inference kernel",
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: REPORT,
-    test: "tests/runtime/tensor.sh::a_gradient_through_an_inference_kernel_is_refused",
+    test: "tests/runtime/tensor/candle.sh::a_gradient_through_an_inference_kernel_is_refused",
 };
 
 pub static STORAGE_FAILED: Cause = Cause {
@@ -103,8 +103,8 @@ pub static STORAGE_FAILED: Cause = Cause {
     failed: "{step}",
     cause: "reading or writing a tensor file's bytes failed: the file is not the safetensors, npy or zip form Candle reads, or the system refused the read or write",
     observed: "Candle's {variant} error: {error}; {within}",
-    remedy: "check the file the step names with `ls -ln` and that it was written whole; write it again with the ster command that writes it",
-    test: "tests/runtime/tensor.sh::a_tensor_file_candle_does_not_read_is_refused",
+    remedy: concat!("check the file the step names with `ls -ln` and that it was written whole; write it again with the ", crate::own_program!(), " command that writes it"),
+    test: "tests/runtime/tensor/candle.sh::a_tensor_file_candle_does_not_read_is_refused",
 };
 
 pub static UNTOLD: Cause = Cause {
@@ -113,10 +113,10 @@ pub static UNTOLD: Cause = Cause {
     usage: false,
     exit: None,
     failed: "{step}",
-    cause: "Candle refused the operation with an error of a variant Ster does not tell apart (a message or a wrapped error of its own), so the reason is only Candle's",
+    cause: concat!("Candle refused the operation with an error of a variant ", crate::own_name!(), " does not tell apart (a message or a wrapped error of its own), so the reason is only Candle's"),
     observed: "Candle's {variant} error: {error}; {within}",
     remedy: REPORT,
-    test: "tests/runtime/tensor.sh::an_error_candle_raises_as_a_message_is_refused",
+    test: "tests/runtime/tensor/candle.sh::an_error_candle_raises_as_a_message_is_refused",
 };
 
 /// Computing on tensors through Candle.
@@ -202,7 +202,7 @@ pub fn variant(error: &Error) -> &'static str {
 /// Candle failed with `error`: the declared refusal Ster's own tensor code
 /// raised inside it ([`super::refuse_candle`]), or the cause its variant
 /// declares.
-pub fn computing(step: &str, error: Error) -> anyhow::Error {
+pub fn computing(step: &str, error: Error) -> wisent_errors::Fault {
     let error = match candle::lift(error) {
         Ok(declared) => return declared,
         Err(error) => error,
@@ -224,7 +224,7 @@ pub fn computing(step: &str, error: Error) -> anyhow::Error {
 /// `error` as a command ends with it: [`within`] the command `command`
 /// (`ster tune dpo`, `ster request tune/dpo`). Every `?` on a Candle result
 /// that no site declared ends here.
-pub fn settle(error: anyhow::Error, command: &str) -> anyhow::Error {
+pub fn settle(error: wisent_errors::Fault, command: &str) -> wisent_errors::Fault {
     within(error, &format!("running `{command}`"))
 }
 
@@ -232,13 +232,13 @@ pub fn settle(error: anyhow::Error, command: &str) -> anyhow::Error {
 /// when a cause declares it, with `step` added when it holds no Candle error
 /// either, else the cause the Candle error's variant declares, showing the
 /// context lines the chain carries above that error as where it was raised.
-pub fn within(error: anyhow::Error, step: &str) -> anyhow::Error {
+pub fn within(error: wisent_errors::Fault, step: &str) -> wisent_errors::Fault {
     if declared(&error).is_some() {
         return error;
     }
     let mut above: Vec<String> = Vec::new();
     let mut found = None;
-    for link in error.chain() {
+    for link in error.layers() {
         match link.downcast_ref::<Error>() {
             Some(candle_error) => {
                 found = Some(candle_error);
@@ -257,7 +257,7 @@ pub fn within(error: anyhow::Error, step: &str) -> anyhow::Error {
         _ => None,
     };
     if let Some(inner) = inner {
-        return anyhow::Error::new(Declared {
+        return wisent_errors::Fault::new(Declared {
             cause: inner.cause,
             sentence: format!("{}; it was {step}", inner.sentence),
             fix: inner.fix.clone(),

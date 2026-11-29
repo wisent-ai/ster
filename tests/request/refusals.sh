@@ -10,6 +10,7 @@
 # Usage: tests/request/refusals.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -18,6 +19,8 @@ REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -27,7 +30,7 @@ fail() {
 }
 # request OPERATION BODY: the body on stdin; $result is the last event.
 request() {
-  set +e
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
   out=$(printf '%s' "$2" | "$BIN" request "$1" 2>"$ROOT/stderr")  # https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/unistd.h.html
   status=$?
   set -e
@@ -47,7 +50,7 @@ refused() {
 
 an_unknown_operation_is_refused() {
   request vector/inspct '{}'
-  refused operation-unknown "starting request vector/inspct: unknown operation: vector/inspct is not an operation \`ster request\` serves; observed: operation: vector/inspct; served: model/fixture/create, "
+  refused operation-unknown "starting request vector/inspct: unknown operation: vector/inspct is not an operation \`$OWN_PROGRAM request\` serves; observed: operation: vector/inspct; served: model/fixture/create, "
 }
 
 a_body_that_is_not_json_is_refused() {
@@ -84,7 +87,7 @@ a_field_without_its_partner_is_refused() {
 # A directory as standard input: reading it fails with the system's answer,
 # and the request is refused (status 2) with the directory's state.
 a_body_from_a_directory_is_refused() {
-  set +e
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
   out=$("$BIN" request errors/list <"$ROOT" 2>"$ROOT/stderr")  # https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/unistd.h.html
   status=$?
   set -e
@@ -97,12 +100,36 @@ a_body_from_a_directory_is_refused() {
   esac
 }
 
+# A standard input opened only for writing (`0>file`): the stream is there
+# and refuses every read (EBADF), so the body cannot be read. Like every
+# request refused before it runs, it ends in status 2, and its cause names
+# the retryable exit status 69 the CLI gives it; the file is left empty.
+a_body_whose_stream_breaks_is_refused() {
+  : >"$ROOT/write-only"
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
+  out=$("$BIN" request errors/list 0>"$ROOT/write-only" 2>"$ROOT/stderr")
+  status=$?
+  set -e
+  printf '$ ster request errors/list 0> %s\nexit: %s\nstdout: %s\n\n' "$ROOT/write-only" "$status" "$out" >>"$REPORT"
+  result=$(printf '%s\n' "$out" | tail -n 1)
+  [ "$status" -eq 2 ] || fail "expected status 2, got $status: $out"
+  [ "$(echo "$result" | jq -r .status)" = 2 ] || fail "the result event's status is not 2: $result"
+  [ "$(echo "$result" | jq -r .json.cause.id)" = body-unread ] || fail "expected cause body-unread, got: $result"
+  [ "$(echo "$result" | jq -r .json.cause.exit)" = 69 ] || fail "the cause does not name the retryable exit status: $result"
+  case "$(echo "$result" | jq -r .json.error)" in
+    "reading the body of request errors/list from standard input: standard input broke while the body was read: the system refused a read of the stream the body comes on (a device that refuses reads, a stream torn down while it was written); observed: standard input: a file, 0 bytes, mode "*", owner uid $(id -u); 0 bytes read before the read failed; error kind Uncategorized; the system answered: Bad file descriptor (os error 9); fix: start the request again with its body piped or redirected from a file into standard input, written whole before it is closed") ;;
+    *) fail "the refusal does not say what broke: $result" ;;
+  esac
+  [ ! -s "$ROOT/write-only" ] || fail "the request wrote into its standard input $ROOT/write-only"
+  echo "ok: a_body_whose_stream_breaks_is_refused" >>"$REPORT"
+}
+
 # A standard output nobody can read: closed (`>&-`, which Rust's runtime
 # turns into the null device) and the null device itself. Nothing runs, and
 # the refusal goes to stderr, the one stream left.
 a_standard_output_nobody_reads_is_refused() {
   for redirect in closed null; do
-    set +e
+    set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
     case $redirect in
       closed) printf '{}' | "$BIN" request errors/list >&- 2>"$ROOT/stderr" ;;  # https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/unistd.h.html
       null) printf '{}' | "$BIN" request errors/list >/dev/null 2>"$ROOT/stderr" ;;  # https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/unistd.h.html
@@ -144,6 +171,7 @@ a_list_shorter_than_its_operation_needs_is_refused
 a_field_without_its_partner_is_refused
 a_standard_output_nobody_reads_is_refused
 a_body_from_a_directory_is_refused
+a_body_whose_stream_breaks_is_refused
 an_event_nobody_reads_is_refused
 
 touch "$ROOT/passed"

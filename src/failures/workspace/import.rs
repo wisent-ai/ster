@@ -48,7 +48,7 @@ pub static NAME_NOT_UTF8: Cause = Cause {
     cause: "{source} has a file name that is not UTF-8, and a pair-set id is text",
     observed: "file name, its bytes that are not UTF-8 replaced: {file}",
     remedy: "name the set with --name, or rename the file to a UTF-8 name",
-    test: "tests/workspace/failures.sh::a_file_name_that_is_not_utf8_needs_a_name",
+    test: "tests/workspace/names.sh::a_file_name_that_is_not_utf8_needs_a_name",
 };
 
 pub static NAME_CONFLICT: Cause = Cause {
@@ -69,7 +69,7 @@ pub static DESTINATION_EXISTS: Cause = Cause {
     usage: false,
     exit: None,
     failed: "importing {source} as {id}",
-    cause: "the destination already exists outside the Ster workspace index; it was not replaced",
+    cause: concat!("the destination already exists outside the ", crate::own_name!(), " workspace index; it was not replaced"),
     observed: "file: {path}",
     remedy: "move {path} out of the workspace, or import the set under another --name",
     test: "tests/workspace/failures.sh::a_file_outside_the_index_is_not_replaced",
@@ -108,5 +108,5 @@ pub static LINK_UNSUPPORTED: Cause = Cause {
     cause: "the file system holding {directory} does not make hard links, and an import is committed by linking its staged copy into place so no reader sees half of it",
     observed: "{path}: not created; {left}; the system answered: {error}",
     remedy: "keep the workspace on a file system that makes hard links (point XDG_DATA_HOME at one), then import again",
-    test: "tests/workspace/failures.sh::a_commit_the_filesystem_refuses_is_rolled_back",
+    test: "tests/workspace/linkless.sh::a_commit_the_filesystem_refuses_is_rolled_back",
 };

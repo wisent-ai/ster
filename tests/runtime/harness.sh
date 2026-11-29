@@ -6,11 +6,16 @@
 # docs/examples/model/fixture.json, and the checks a test makes of a
 # refusal. HOME and HF_HOME point inside the run's directory.
 #
-# A test names its area and sources this file:
+# A test names its area and sources this file, from any depth below tests/:
 #   AREA=steer . "$(dirname "$0")/harness.sh"
 # STER selects the binary, default .build/kompilator/debug/ster.
 set -eu
-cd "$(dirname "$0")/../.."
+# The checkout the sourcing script lives in, however deep below tests/ it is.
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+. tests/names.sh
+# Candle appends a backtrace to an error's words when these are
+# set; a refusal is asserted as the sentence the product writes without one.
+unset RUST_BACKTRACE RUST_LIB_BACKTRACE
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -19,6 +24,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git rev-parse HEAD)$(git diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -31,7 +38,7 @@ fail() {
 run() {
   expected=$1
   shift
-  set +e
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
   out=$("$BIN" "$@" 2>"$ROOT/stderr" </dev/null)
   status=$?
   set -e
@@ -47,6 +54,26 @@ said() {
   esac
 }
 passed() { echo "ok: $1" >>"$REPORT"; }
+# request OPERATION BODY: `ster request OPERATION` with BODY on standard
+# input; its NDJSON events in $out, the last one in $result, its exit status
+# in $status, which must be the result event's status.
+request() {
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
+  out=$(printf '%s' "$2" | "$BIN" request "$1" 2>"$ROOT/stderr")
+  status=$?
+  set -e
+  printf '$ ster request %s <<< %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$1" "$2" "$status" "$out" "$(cat "$ROOT/stderr")" >>"$REPORT"
+  result=$(printf '%s\n' "$out" | tail -n 1)
+  [ "$(echo "$result" | jq -r .type)" = result ] || fail "ster request $1 ended without a result event: $out"
+  [ "$(echo "$result" | jq -r .status)" = "$status" ] || fail "ster request $1 exited $status and its result says otherwise: $result"
+}
+# refused STATUS CAUSE SENTENCE: the request ended in STATUS with the
+# declared CAUSE, its error the whole SENTENCE.
+refused() {
+  [ "$status" -eq "$1" ] || fail "expected status $1, got $status: $out"
+  [ "$(echo "$result" | jq -r .json.cause.id)" = "$2" ] || fail "expected cause $2, got: $result"
+  [ "$(echo "$result" | jq -r .json.error)" = "$3" ] || fail "expected the refusal '$3', got: $result"
+}
 # generate EXPECTED MODEL PROMPT [ARGS...]: one greedy token of MODEL's
 # answer to PROMPT.
 generate() {

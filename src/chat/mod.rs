@@ -11,26 +11,31 @@
 //! rambling continuations that make people think a checkpoint is broken.
 //!
 //! **The Jinja decision.** These templates are real Jinja2 — loops, tests,
-//! filters, `raise_exception`, namespaces — and a hand-rolled renderer that
-//! understands most of that subset is the worst possible outcome: it fails
-//! silently into plausible-looking, wrongly-marked training data rather than
-//! loudly into an error. So this module takes exactly one dependency,
-//! [`minijinja`], a pure-Rust Jinja2 engine with no C code and one transitive
-//! crate, and adds only what Hugging Face's renderer adds on top of stock
-//! Jinja: the `raise_exception` and `strftime_now` globals, and the handful of
-//! Python string and mapping methods templates call as methods rather than
-//! filters. Anything outside that is an error from the engine, with the
-//! template's own line number, which is the failure mode this module wants.
+//! filters, `raise_exception`, namespaces — and a renderer that understands
+//! most of that subset and guesses at the rest is the worst possible
+//! outcome: it fails silently into plausible-looking, wrongly-marked
+//! training data rather than loudly into an error. So this module renders
+//! through the fleet's Jinja2 engine, `tekst::jinja`, which follows
+//! Python's Jinja2 (statements, filters, tests, Python's string and mapping
+//! methods, Python's printing of values) and refuses anything else by name,
+//! and adds only what Hugging Face's renderer adds on top of stock Jinja:
+//! the `raise_exception` and `strftime_now` globals and its `tojson`.
+//! Anything outside that is an error from the engine, with the template's
+//! own line number, which is the failure mode this module wants.
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
-mod jinja;
+pub mod format;
+pub(crate) mod jinja;
 mod template;
 
-pub use template::Template;
+pub use format::{
+    Fault, OwnedTurn, Parsed, ReasoningLoss, ToolCall, Turn, judged, parse_completion, structured,
+};
+pub use template::{Part, Piece, Template};
 
 /// Whether a run applies the model's own chat template.
 ///
@@ -43,8 +48,8 @@ pub use template::Template;
 /// A request body names it as the same word `--chat-template` takes; an
 /// unknown one is refused while the body is read, with the sentence `parse`
 /// writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromData)]
+#[data(try_from = "String")]
 pub enum Choice {
     Auto,
     Off,
@@ -64,7 +69,7 @@ impl Choice {
 }
 
 impl TryFrom<String> for Choice {
-    type Error = anyhow::Error;
+    type Error = wisent_errors::Fault;
     fn try_from(value: String) -> Result<Self> {
         Self::parse(&value)
     }
@@ -122,16 +127,16 @@ impl Status {
     /// so an adapter carries the shape it was trained in rather than leaving
     /// an operator to guess months later which encoding produced it.
     /// Every caller hands it `json::value(&report)` of a `#[derive(Serialize)]
-    /// pub struct` with named fields, or a `serde_json::json!({ ... })`
+    /// pub struct` with named fields, or a `dane::json!({ ... })`
     /// literal, and serde_json writes both as an object, so this cannot fail;
     /// it answers a `Result` so a caller writes it beside the steps that can.
-    pub fn annotate(self, report: &mut serde_json::Value) -> Result<()> {
+    pub fn annotate(self, report: &mut dane::Value) -> Result<()> {
         report
             .as_object_mut()
             .expect("every run report is a struct with named fields or a json!({}) literal")
             .insert(
                 "chat_template".to_owned(),
-                serde_json::Value::from(self.label()),
+                dane::Value::from(self.label()),
             );
         Ok(())
     }

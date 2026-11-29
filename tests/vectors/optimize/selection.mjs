@@ -25,7 +25,7 @@ await qualify('vectors/optimize', async run => {
     const fitting = join(run.fixture, 'fitting.pairs.json');
     const held = join(run.fixture, 'held.pairs.json');
     // Ordered prefix and suffix are the actual split contract; zero is the
-    // array origin: https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+    // array origin: https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
     writeFileSync(fitting, JSON.stringify({ ...pairSet, pairs: pairSet.pairs.slice(0, fitCount) }));
     writeFileSync(held, JSON.stringify({ ...pairSet, pairs: pairSet.pairs.slice(fitCount) }));
     async function fit(method) {
@@ -45,11 +45,12 @@ await qualify('vectors/optimize', async run => {
     }
     // Independently exercise every native optimization method through its real
     // artifact producer and consumer, not a word classifier or an invented count:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+    // https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
     const caa = await fit('caa');
     const pca = await fit('pca');
     const logistic = await fit('logistic');
-    const fitted = [caa, pca, logistic];
+    const median = await fit('median');
+    const fitted = [caa, pca, logistic, median];
     const expected = layers.flatMap(layer => fitted.map(fit => {
         const score = fit.layers.find(score => score.layer === layer);
         return { layer, method: fit.method, accuracy: score.accuracy, margin: score.margin };
@@ -57,13 +58,15 @@ await qualify('vectors/optimize', async run => {
     assert.deepEqual(report.selection.candidates.map(row => ({ layer: row.layer, method: row.method,
         accuracy: row.holdout_accuracy, margin: row.holdout_margin })), expected,
     'optimization did not measure every actual layer/method on independently held-out pairs');
+    assert.ok(report.selection.candidates.every(row => row.position === 'last'),
+        'optimization without --positions ranked another position than the last token');
     for (const candidate of report.selection.candidates) {
         assert.ok(Number.isFinite(candidate.holdout_accuracy) && Number.isFinite(candidate.holdout_margin));
         assert.ok(candidate.holdout_effect_size === null || Number.isFinite(candidate.holdout_effect_size));
         // Signed Cohen effect and signed mean margin share the mathematical origin:
-        // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+        // https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
         if (candidate.holdout_effect_size !== null && candidate.holdout_margin !== 0) {
-            // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+            // https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
             assert.ok(candidate.holdout_effect_size * candidate.holdout_margin > 0);
         }
     }
@@ -92,7 +95,7 @@ await qualify('vectors/optimize', async run => {
         native: native.document, refit, refitSha256: digest(readFileSync(refit)), consumed: consumed.document });
 
     // Excluded fraction endpoints in the native split contract:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+    // https://github.com/wisent-ai/ster/blob/main/src/workflow/measuring/optimize.rs
     for (const boundary of [0, 1]) {
         const refusedOutput = join(run.fixture, `refused-${boundary}.json`);
         const refused = { ...request, output: refusedOutput, holdout: nativeInteger(String(boundary)) };

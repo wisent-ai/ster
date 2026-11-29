@@ -26,11 +26,11 @@ pub fn refuse_candle(cause: &'static Cause, values: &[(&str, &str)]) -> candle_c
 /// The declared refusal [`refuse_candle`] raised inside `error`, under any
 /// backtrace, context or path Candle added on its way out; `Err(error)`
 /// unchanged when it carries none.
-pub fn lift(error: candle_core::Error) -> Result<anyhow::Error, candle_core::Error> {
+pub fn lift(error: candle_core::Error) -> Result<wisent_errors::Fault, candle_core::Error> {
     use candle_core::Error;
     match error {
         Error::WrappedContext { wrapped, context } => match wrapped.downcast::<Declared>() {
-            Ok(declared) => Ok(anyhow::Error::new(*declared)),
+            Ok(declared) => Ok(wisent_errors::Fault::new(*declared)),
             Err(wrapped) => Err(Error::WrappedContext { wrapped, context }),
         },
         Error::WithBacktrace { inner, backtrace } => lift(*inner).map_err(|inner| {
@@ -53,10 +53,10 @@ pub fn lift(error: candle_core::Error) -> Result<anyhow::Error, candle_core::Err
 
 /// `error` as Ster's error: the declared refusal [`refuse_candle`] raised
 /// inside it, or Candle's own error where it carries none.
-pub fn lifted(error: candle_core::Error) -> anyhow::Error {
+pub fn lifted(error: candle_core::Error) -> wisent_errors::Fault {
     match lift(error) {
         Ok(declared) => declared,
-        Err(error) => anyhow::Error::new(error),
+        Err(error) => wisent_errors::Fault::new(error),
     }
 }
 

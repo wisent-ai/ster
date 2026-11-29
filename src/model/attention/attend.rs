@@ -23,6 +23,13 @@ impl Attention {
         mode: Mode,
     ) -> candle_core::Result<Tensor> {
         let (_, _, sequence, _) = query.dims4()?;
+        // Tiles, when the run asked for them, attend the same scores without
+        // ever forming them whole.
+        if let Some(tiles) = cache.tiles {
+            return self.tiled(
+                query, &key, &value, window, mask, index_pos, cache, mode, tiles,
+            );
+        }
         let repeats = self.heads / self.key_value_heads;
         let key = repeat_key_value(key, repeats)?;
         let value = repeat_key_value(value, repeats)?;
@@ -205,13 +212,58 @@ pub(in crate::model) fn padded_causal_mask(
         let plane = row * sequence * sequence;
         for query in 0..sequence {
             let offset = plane + query * sequence;
-            let visible = (query + 1).min(length);
             for (key, slot) in values[offset..offset + sequence].iter_mut().enumerate() {
-                let hidden = key >= visible
-                    || (query < length && super::super::cache::hidden_key(query, key, window, chunk_lookback));
-                *slot = u8::from(hidden);
+                *slot = u8::from(padded_hidden(query, key, length, window, chunk_lookback));
             }
         }
     }
     Tensor::from_vec(values, (lengths.len(), 1, sequence, sequence), device)
+}
+
+/// [`padded_causal_mask`] for rows that each pack several sequences end to
+/// end, `segments[row]` their lengths in order: a real query also may not
+/// see a key of another sequence in its row, so each sequence attends as it
+/// would alone. Under relative positions (rotary, ALiBi) its scores are the
+/// ones it would have at position zero, so a packed sequence reads what it
+/// reads unpacked; a chunked layer's chunks are absolute and are refused a
+/// packing before this is reached.
+pub(in crate::model) fn packed_causal_mask(
+    segments: &[Vec<usize>],
+    sequence: usize,
+    window: Option<usize>,
+    device: &Device,
+) -> candle_core::Result<Tensor> {
+    let mut values: Vec<u8> = vec![Default::default(); segments.len() * sequence * sequence];
+    for (row, lengths) in segments.iter().enumerate() {
+        let length: usize = lengths.iter().sum();
+        let owner: Vec<usize> = lengths
+            .iter()
+            .enumerate()
+            .flat_map(|(segment, &count)| std::iter::repeat_n(segment, count))
+            .collect();
+        let plane = row * sequence * sequence;
+        for query in 0..sequence {
+            let offset = plane + query * sequence;
+            for (key, slot) in values[offset..offset + sequence].iter_mut().enumerate() {
+                let apart = query < length && key < length && owner[query] != owner[key];
+                *slot = u8::from(apart || padded_hidden(query, key, length, window, None));
+            }
+        }
+    }
+    Tensor::from_vec(values, (segments.len(), 1, sequence, sequence), device)
+}
+
+/// Whether `query` of a right-padded row of `length` real tokens may not see
+/// `key`: past the query or the row's last real token, or, for a real query,
+/// outside its window or chunks ([`padded_causal_mask`], whose rule this is).
+pub(in crate::model) fn padded_hidden(
+    query: usize,
+    key: usize,
+    length: usize,
+    window: Option<usize>,
+    chunk_lookback: Option<usize>,
+) -> bool {
+    key >= (query + 1).min(length)
+        || (query < length
+            && super::super::cache::hidden_key(query, key, window, chunk_lookback))
 }

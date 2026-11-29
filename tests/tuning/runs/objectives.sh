@@ -21,7 +21,7 @@ cp docs/examples/chat-template/tokenizer_config.json "$CHAT/tokenizer_config.jso
 
 an_unknown_preference_loss_is_refused() {
   tune 2 dpo "$DPO" --model "$ABSENT" --loss nope
-  said "Error: reading the preference loss: unknown preference loss \"nope\"; expected dpo or ipo; observed: --loss \"nope\""
+  said "Error: reading the preference loss: unknown preference loss \"nope\"; expected dpo, ipo, kto, orpo or simpo; observed: --loss \"nope\""
   unsaid "finding model"
   passed an_unknown_preference_loss_is_refused
 }
@@ -62,6 +62,13 @@ no_assistant_turn_is_refused_before_the_model_loads() {
   passed no_assistant_turn_is_refused_before_the_model_loads
 }
 
+no_rollout_row_is_refused_before_the_model_loads() {
+  tune 2 grpo "$GRPO" --model "$ABSENT" --rollout-batch 0
+  said "Error: starting group-relative policy optimization: group-relative policy optimization samples at least one completion per forward pass; observed: --rollout-batch 0; --group 2"
+  unsaid "finding model"
+  passed no_rollout_row_is_refused_before_the_model_loads
+}
+
 a_simulated_user_for_one_turn_is_refused() {
   tune 2 grpo "$GRPO" --model "$ABSENT" --turns 1 --user-model "$CHAT"
   said "Error: starting group-relative policy optimization: a simulated user writes turns between assistant turns, so it needs turns above one; this run asked for one; observed: --turns 1 --user-model $CHAT"
@@ -70,7 +77,7 @@ a_simulated_user_for_one_turn_is_refused() {
 
 a_conversation_without_a_simulated_user_is_refused() {
   tune 2 grpo "$GRPO" --model "$ABSENT" --turns 2
-  said "Error: starting group-relative policy optimization: a conversation of 2 assistant turns needs a simulated user model to write the turns in between; observed: --turns 2, no --user-model"
+  said "Error: starting group-relative policy optimization: a conversation of 2 assistant turns needs a simulated user model or an environment to write the turns in between; observed: --turns 2, no --user-model, no --environment"
   passed a_conversation_without_a_simulated_user_is_refused
 }
 
@@ -100,17 +107,62 @@ a_simulated_user_without_a_chat_template_is_refused() {
 }
 
 # Every prompt's raw text fits 8 tokens with 2 sampled, but the policy's
-# chat template wraps the first turn in markers that do not.
+# chat template wraps the first turn in markers that do not. Policy
+# optimization measures each prompt in that template and skips it; a
+# conversation played by converse is refused at the turn.
 a_conversation_past_the_limit_is_refused() {
-  tune 1 grpo "$GRPO" --model "$CHAT" --turns 2 --user-model "$CHAT" --max-sequence 8
+  run 1 converse --model "$CHAT" --prompts "$ROOT/prompts.json" --user-model "$CHAT" \
+    --turns 2 --max-new-tokens 2 --max-sequence 8 --temperature 1 --seed 1 --output "$ROOT/long.jsonl"
   said "sampling assistant turn 1 of a conversation: turn 1 needs 11 conversation tokens plus 2 sampled tokens, past the 8 token limit; observed: turn 1: 11 + 2 tokens; limit 8"
   passed a_conversation_past_the_limit_is_refused
+}
+
+a_prompt_past_the_limit_in_its_template_is_skipped() {
+  tune 1 grpo "$GRPO" --model "$CHAT" --max-sequence 8
+  said "skipping prompt 0: 11 prompt tokens plus 2 sampled tokens exceed the 8 token limit"
+  said "Error: encoding the prompts to train on: every prompt is longer than the sequence limit, so there is nothing to train on"
+  [ ! -e "$ROOT/grpo/adapter.safetensors" ] || fail "a refused run wrote an adapter"
+  passed a_prompt_past_the_limit_in_its_template_is_skipped
+}
+
+a_nucleus_below_one_is_refused_before_the_model_loads() {
+  tune 2 grpo "$GRPO" --model "$ABSENT" --top-p 0.9
+  said "Error: starting group-relative policy optimization: group-relative policy optimization scores every sampled token under the whole temperature-scaled distribution it was drawn from"
+  said "observed: --top-p 0.9; fix: give --top-p 1"
+  unsaid "finding model"
+  passed a_nucleus_below_one_is_refused_before_the_model_loads
+}
+
+# The run's defaults name --reward, which --environment replaces.
+ENVIRONMENT_RUN=$(echo "$GRPO" | sed 's/ --reward length//')
+an_environment_beside_a_simulated_user_is_refused() {
+  tune 2 grpo "$ENVIRONMENT_RUN" --model "$ABSENT" --turns 2 --user-model "$CHAT" --environment "http://[::1]:1/step"
+  said "Error: starting group-relative policy optimization: an environment writes the user's turns itself, so a simulated user beside it would write them a second time; observed: --environment http://[::1]:1/step --user-model $CHAT"
+  unsaid "finding model"
+  passed an_environment_beside_a_simulated_user_is_refused
+}
+
+ipo_on_pairs_without_a_prompt_is_refused() {
+  tune 1 dpo "$DPO" --loss ipo
+  said "Error: starting direct preference optimization with the ipo loss: ipo divides each side's log-probability by the number of completion tokens, and pair 0 states no prompt"
+  said "pairs have no prompt field, the first pair 0"
+  [ ! -e "$ROOT/dpo/adapter.safetensors" ] || fail "a refused run wrote an adapter"
+  passed ipo_on_pairs_without_a_prompt_is_refused
+}
+
+a_reward_set_mixing_prompted_and_bare_pairs_is_refused() {
+  jq '.pairs[0].prompt = "describe the sea ."' "$ROOT/pairs.json" >"$ROOT/mixed.json"
+  tune 1 reward "$REWARD" --pairs "$ROOT/mixed.json"
+  said "Error: starting reward modeling: the reward model scores a completion inside policy optimization in exactly the rendering it was trained on"
+  said "pairs carry a prompt field; pair 1 does not"
+  [ ! -e "$ROOT/reward/adapter.safetensors" ] || fail "a refused run wrote an adapter"
+  passed a_reward_set_mixing_prompted_and_bare_pairs_is_refused
 }
 
 a_conversation_of_one_turn_is_refused() {
   run 2 converse --model "$ABSENT" --prompts docs/examples/prompts.json --user-model "$ABSENT" \
     --turns 1 --max-new-tokens 2 --max-sequence 64 --temperature 1 --seed 1 --output "$ROOT/conversations.jsonl"
-  said "a conversation with a simulated user needs --turns of at least 2; one turn is ster generate"
+  said "a conversation with a simulated user needs --turns of at least 2; one turn is $OWN_PROGRAM generate"
   said "observed: --turns 1"
   [ ! -e "$ROOT/conversations.jsonl" ] || fail "a refused converse wrote its output"
   passed a_conversation_of_one_turn_is_refused
@@ -122,6 +174,7 @@ a_strength_of_zero_is_refused_before_the_model_loads
 a_layer_past_the_model_is_refused
 a_group_of_one_is_refused_before_the_model_loads
 no_assistant_turn_is_refused_before_the_model_loads
+no_rollout_row_is_refused_before_the_model_loads
 a_simulated_user_for_one_turn_is_refused
 a_conversation_without_a_simulated_user_is_refused
 a_negative_policy_beta_is_refused_before_the_model_loads
@@ -129,6 +182,11 @@ a_temperature_of_zero_is_refused_before_the_model_loads
 no_new_token_is_refused_before_the_model_loads
 a_simulated_user_without_a_chat_template_is_refused
 a_conversation_past_the_limit_is_refused
+a_prompt_past_the_limit_in_its_template_is_skipped
+a_nucleus_below_one_is_refused_before_the_model_loads
+an_environment_beside_a_simulated_user_is_refused
+ipo_on_pairs_without_a_prompt_is_refused
+a_reward_set_mixing_prompted_and_bare_pairs_is_refused
 a_conversation_of_one_turn_is_refused
 
 touch "$ROOT/passed"

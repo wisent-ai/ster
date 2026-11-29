@@ -9,7 +9,7 @@ use candle_transformers::models::llama::Config;
 use crate::failures::{model::decoder::SHORTCUT_UNOPENED, refuse_candle};
 use crate::lora::Adapters;
 
-use super::super::{Architecture, Cache, Mode, inkling};
+use super::super::{Architecture, Cache, Mode, Route, inkling};
 use super::dense::FeedForward;
 use super::experts::Experts;
 use super::norm::{Norm, NormSpec};
@@ -59,7 +59,7 @@ impl FeedForwardBlock {
     ) -> candle_core::Result<Tensor> {
         match self {
             Self::Inkling(feed_forward) => feed_forward.forward(hidden, layer, cache),
-            Self::Routed(experts) => experts.forward_ids(hidden, cache.token_ids.as_deref()),
+            Self::Routed(experts) => experts.forward_ids(hidden, cache.token_ids.as_deref(), mode.route),
             Self::Dense(dense) | Self::Shortcut(dense, _) => dense.forward(hidden, mode.route),
             Self::Paired(paired) => {
                 let dense = paired
@@ -69,6 +69,7 @@ impl FeedForwardBlock {
                 let routed = paired.experts.forward_routed(
                     &paired.router_norm.forward(hidden, mode.pass)?,
                     &paired.experts_norm.forward(hidden, mode.pass)?,
+                    mode.route,
                 )?;
                 dense + paired.experts_output_norm.forward(&routed, mode.pass)?
             }
@@ -88,7 +89,9 @@ impl FeedForwardBlock {
     ) -> candle_core::Result<Tensor> {
         match self {
             Self::Shortcut(_, Some(experts)) => {
-                cache.shortcut = Some(experts.forward(input)?);
+                // LongCat-Flash's family is refused adapters, so its
+                // shortcut experts never carry one.
+                cache.shortcut = Some(experts.forward(input, Route::Base)?);
                 Ok(output)
             }
             Self::Shortcut(_, None) => match cache.shortcut.take() {
@@ -140,6 +143,7 @@ pub(super) fn feed_forward_block(
                 experts,
                 architecture.activation,
                 layer,
+                &Adapters::default(),
             )?,
             router_norm: spec.unscaled(config.hidden_size, builder)?,
             experts_norm: norm("pre_feedforward_layernorm_2")?,
@@ -157,6 +161,7 @@ pub(super) fn feed_forward_block(
                 experts,
                 architecture.activation,
                 layer,
+                &Adapters::default(),
             )?)
         } else {
             None
@@ -170,6 +175,7 @@ pub(super) fn feed_forward_block(
             &experts,
             architecture.activation,
             layer,
+            adapters,
         )?),
         _ => FeedForwardBlock::Dense(FeedForward::load(
             builder,

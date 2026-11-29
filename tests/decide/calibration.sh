@@ -44,14 +44,14 @@ a_directory_named_as_the_calibration_is_refused() {
 a_calibration_that_is_not_json_is_refused() {
   printf 'temperature = 1' >"$ROOT/broken.json"
   run 1 $DECIDE --request "$ROOT/ok.json" --calibration "$ROOT/broken.json"
-  said "Error: reading the calibration $ROOT/broken.json: it is not JSON, and the calibration is the JSON \`ster calibrate --output <file>\` writes: it is another kind of file, or one broken by hand; observed: path: $ROOT/broken.json (a file, 15 bytes, "
+  said "Error: reading the calibration $ROOT/broken.json: it is not JSON, and the calibration is the JSON \`$OWN_PROGRAM calibrate --output <file>\` writes: it is another kind of file, or one broken by hand; observed: path: $ROOT/broken.json (a file, 15 bytes, "
   passed a_calibration_that_is_not_json_is_refused
 }
 
 a_calibration_of_another_schema_is_refused() {
   calibration old '.schema = "ster-calibration/0"'
   run 1 $DECIDE --request "$ROOT/ok.json" --calibration "$CALIBRATION"
-  said "Error: reading calibration $CALIBRATION: it declares schema \"ster-calibration/0\", and this Ster reads ster-calibration/1"
+  said "Error: reading calibration $CALIBRATION: it declares schema \"ster-calibration/0\", and this $OWN_NAME reads ster-calibration/1"
   passed a_calibration_of_another_schema_is_refused
 }
 

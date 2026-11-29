@@ -1,0 +1,86 @@
+# shellcheck shell=sh
+# What every real test under tests/workspace/ shares: the binary, the run's
+# own directory, home, data and state under target/real-tests/workspace/,
+# the report each command, its exit status and its output are written to, and
+# the pair sets the imports read ($SRC/calm.json, docs/examples/pairs.json;
+# $SRC/other.json, its first two pairs).
+#
+# A test names its area and sources this file:
+#   AREA=names . "$(dirname "$0")/harness.sh"
+# AREA may be empty. STER selects the binary, default
+# .build/kompilator/debug/ster.
+set -eu
+cd "$(dirname "$0")/../.."
+. tests/names.sh
+BIN=${STER:-.build/kompilator/debug/ster}
+case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
+RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+ROOT="$PWD/target/real-tests/workspace/${AREA:+$AREA-}$RUN"
+mkdir -p "$ROOT/source"
+ROOT=$(cd "$ROOT" && pwd -P)
+REPORT="$ROOT/report.txt"
+SRC="$ROOT/source"
+WS="$ROOT/data/$OWN_ID"
+export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
+echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
+echo "binary: $BIN" >>"$REPORT"
+trap 'chmod -R u+w "$ROOT" 2>/dev/null || true' EXIT
+
+fail() {
+  echo "FAIL: $*" | tee -a "$REPORT" >&2
+  exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
+}
+# run STATUS ARGS...: run ster with ARGS (after $PREFIX, and reading $STDIN,
+# when set), record it, and require exit STATUS.
+run() {
+  expected=$1
+  shift
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
+  out=$(${PREFIX:-} "$BIN" "$@" 2>"$ROOT/stderr" <"${STDIN:-/dev/null}")
+  status=$?
+  set -e
+  err=$(cat "$ROOT/stderr")
+  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+}
+# run_as_pid STATUS ARGS...: run ster with ARGS (after $PREFIX, when set) as
+# the process whose id is then in $pid (a shell writes its own id, runs
+# $BEFORE when set, in which $$ is that id, and hands the id to ster by exec),
+# for a refusal that names a staging file the process id names; record it and
+# require exit STATUS.
+run_as_pid() {
+  expected=$1
+  shift
+  set +e  # failure: the exit status is what this case checks: it is kept in status just below, and set -e comes back after it
+  ${PREFIX:-} sh -c 'echo $$ >"$1"; eval "$2"; shift 2; exec "$@"' sh "$ROOT/pid" "${BEFORE:-:}" "$BIN" "$@" \
+    >"$ROOT/stdout" 2>"$ROOT/stderr" </dev/null
+  status=$?
+  set -e
+  pid=$(cat "$ROOT/pid")
+  out=$(cat "$ROOT/stdout")
+  err=$(cat "$ROOT/stderr")
+  printf '$ ster %s (process %s)\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$pid" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+}
+said() {
+  case "$err" in
+    *"$1"*) ;;
+    *) fail "expected '$1' in the refusal, got: $err" ;;
+  esac
+}
+check() {
+  [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"
+  echo "ok: $1 = $2" >>"$REPORT"
+}
+fresh() {
+  chmod -R u+w "$ROOT/data" 2>/dev/null || true
+  rm -rf "$ROOT/data" "$ROOT/state" "$ROOT/home"
+  mkdir -p "$ROOT/home"
+}
+passed() { echo "ok: $1" >>"$REPORT"; }
+
+[ "$(id -u)" != 0 ] || fail "run as an ordinary account: root ignores the read-only directories these refusals need"
+cp docs/examples/pairs.json "$SRC/calm.json"
+jq '.pairs |= .[0:2]' "$SRC/calm.json" >"$SRC/other.json"

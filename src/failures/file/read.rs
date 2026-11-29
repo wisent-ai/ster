@@ -13,7 +13,7 @@ use super::{blocker, kind, parent, state};
 
 /// The refusal of reading `path`, which holds `role` (`the calibration
 /// artifact`, `the pair set`), when the system answered `error`.
-pub fn refusal(role: &str, path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub fn refusal(role: &str, path: &Path, error: &std::io::Error) -> wisent_errors::Fault {
     let cause = match error.kind() {
         ErrorKind::NotFound => &ABSENT,
         ErrorKind::PermissionDenied => &DENIED,
@@ -54,7 +54,7 @@ pub fn refusal_or(
     role: &str,
     path: &Path,
     error: &std::io::Error,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     if error.kind() != ErrorKind::NotFound {
         return refusal(role, path, error);
     }
@@ -138,7 +138,7 @@ pub static FAILED: Cause = Cause {
     usage: false,
     exit: None,
     failed: FAILED_STEP,
-    cause: "the system broke off the read although this account may read the file: it was removed or replaced while Ster read it, or the disk failed",
+    cause: concat!("the system broke off the read although this account may read the file: it was removed or replaced while ", crate::own_name!(), " read it, or the disk failed"),
     observed: "path: {path} ({state}); error kind {kind}; the system answered: {error}",
     remedy: "see what is at {path} with `ls -ln {path}`, and run the command again once the file is whole",
     test: "tests/pairs/imports/file.sh::a_read_the_system_breaks_off_is_refused",

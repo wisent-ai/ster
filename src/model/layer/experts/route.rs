@@ -8,7 +8,7 @@ use crate::failures::{
     model::decoder::{TOKEN_IDS_UNSET, TOKEN_UNROUTED},
     refuse_candle,
 };
-use crate::model::{ExpertGroups, ExpertLayout, Pass, Scoring};
+use crate::model::{ExpertGroups, ExpertLayout, Pass, Route, Scoring};
 
 use super::Experts;
 use super::sparse_mixer::sparse_mixer;
@@ -120,8 +120,10 @@ impl Experts {
     /// back into the residual stream. Every op here — `softmax` composed of
     /// `exp` and `sum`, `index_select`, `index_add`, the mask multiply — has a
     /// backward pass.
-    pub(in crate::model) fn forward(&self, hidden: &Tensor) -> candle_core::Result<Tensor> {
-        self.route(hidden, hidden, None)
+    /// `route` says whether the pass applies adapters, which the routed
+    /// experts' shared ones follow.
+    pub(in crate::model) fn forward(&self, hidden: &Tensor, route: Route) -> candle_core::Result<Tensor> {
+        self.route(hidden, hidden, None, route)
     }
 
     /// [`Experts::forward`] with the ids of the tokens `hidden` holds, which
@@ -130,8 +132,9 @@ impl Experts {
         &self,
         hidden: &Tensor,
         ids: Option<&[u32]>,
+        route: Route,
     ) -> candle_core::Result<Tensor> {
-        self.route(hidden, hidden, ids)
+        self.route(hidden, hidden, ids, route)
     }
 
     /// [`Experts::forward`] with the router reading `router_input` rather
@@ -141,8 +144,9 @@ impl Experts {
         &self,
         router_input: &Tensor,
         hidden: &Tensor,
+        route: Route,
     ) -> candle_core::Result<Tensor> {
-        self.route(router_input, hidden, None)
+        self.route(router_input, hidden, None, route)
     }
 
     fn route(
@@ -150,6 +154,7 @@ impl Experts {
         router_input: &Tensor,
         hidden: &Tensor,
         ids: Option<&[u32]>,
+        route: Route,
     ) -> candle_core::Result<Tensor> {
         let (batch, sequence, width) = hidden.dims3()?;
         let tokens = batch * sequence;
@@ -233,7 +238,7 @@ impl Experts {
                 (inputs, Some(weight))
             };
             let produced = match self.experts.get(expert) {
-                Some(stored) => stored.forward(&inputs, self.routed_activation, self.clamps.0)?,
+                Some(stored) => stored.forward(&inputs, self.routed_activation, self.clamps.0, Some((&self.sites, route)))?,
                 None => inputs,
             };
             let produced = match weight {
@@ -250,7 +255,7 @@ impl Experts {
             output = up.forward(&output)?;
         }
         if let Some((shared, gate)) = &self.shared {
-            let produced = shared.forward(&flat, self.activation, self.clamps.1)?;
+            let produced = shared.forward(&flat, self.activation, self.clamps.1, None)?;
             let produced = match gate {
                 // sigmoid, composed so it has a backward pass.
                 Some(gate) => {

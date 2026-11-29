@@ -4,7 +4,7 @@
 use candle_nn::VarBuilder;
 use candle_transformers::models::llama::Config;
 
-use crate::lora::Adapters;
+use crate::lora::{Adapters, Site, Target};
 
 use super::super::super::{Architecture, DeltaRuleForm, attention::Attention};
 use super::super::dense::FeedForward;
@@ -207,7 +207,13 @@ impl Loader<'_> {
                 Some(heads) => {
                     Mixer::Structured(Structured::load(scan, hidden, eps, state_space, heads)?)
                 }
-                None => Mixer::StateSpace(StateSpace::load(scan, hidden, eps, state_space)?),
+                None => {
+                    let sites = [
+                        Site::at(self.adapters, self.layer, Target::StateIn),
+                        Site::at(self.adapters, self.layer, Target::StateOut),
+                    ];
+                    Mixer::StateSpace(StateSpace::load(scan, hidden, eps, state_space, sites)?)
+                }
             };
             let (feed_forward_norm, feed_forward) = if state_space.feed_forward {
                 (Some(self.norm(names.feed_forward_norm)?), Some(self.feed_forward()?))

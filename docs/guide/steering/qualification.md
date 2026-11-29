@@ -203,4 +203,4 @@ those of the scores; a text file must score as the text does, and both
 surfaces must answer the same scores. A layer the artifact carries no vector
 at, a layer the model lacks, an empty text, no text, a text and a text file
 both given, and a request with no model refuse. `STER` selects the binary.
-Reports are retained under `target/real-tests/steering/`.
+Reports are retained under `<checkout>/target/real-tests/steering/`.

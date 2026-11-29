@@ -170,7 +170,7 @@ impl Block {
             Mixer::Attention(attention) => {
                 attention.forward(normed, index_pos, layer, cache, mask, mode)?
             }
-            Mixer::StateSpace(state_space) => state_space.forward(normed, layer, cache)?,
+            Mixer::StateSpace(state_space) => state_space.forward(normed, layer, cache, mode.route)?,
             Mixer::Structured(structured) => structured.forward(normed, layer, cache)?,
             Mixer::ShortConv(convolution) => convolution.forward(normed, layer, cache)?,
             Mixer::DeltaRule(delta) => delta.forward(normed, layer, cache)?,

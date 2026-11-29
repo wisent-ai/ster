@@ -5,8 +5,8 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::artifact::SteeringArtifact;
 use crate::failures::{refuse, workflow::compare as causes};
@@ -26,14 +26,14 @@ pub struct CompareOptions {
     pub clusters: NonZeroUsize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct Pair {
     pub a: String,
     pub b: String,
     pub cosine: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct LayerSimilarity {
     pub layer: usize,
     /// Cosine similarity of every pair of directions at this layer, in
@@ -41,7 +41,7 @@ pub struct LayerSimilarity {
     pub similarity: Vec<Vec<f64>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct Uniqueness {
     pub label: String,
     /// Length of the part of this artifact's directions that the other
@@ -50,7 +50,7 @@ pub struct Uniqueness {
     pub score: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ComparisonReport {
     pub labels: Vec<String>,
     pub layers: Vec<usize>,

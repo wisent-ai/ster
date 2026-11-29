@@ -30,6 +30,8 @@ mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's; the
 # checkpoint is a local directory, so no Hub cache is read.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 echo "checkpoint: $CHECKPOINT" >>"$REPORT"

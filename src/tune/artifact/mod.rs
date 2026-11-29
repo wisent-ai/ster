@@ -6,6 +6,7 @@
 mod ablate;
 mod evaluate;
 mod export;
+mod import;
 mod fit;
 mod merge;
 
@@ -14,4 +15,6 @@ pub use evaluate::{
     EvaluateOptions, EvaluateReport, EvaluatedExample, evaluate, warn_on_provenance,
 };
 pub use export::{ExportReport, export_peft};
+pub use import::{ImportReport, import_peft};
 pub use merge::{MergeReport, merge};
+pub(crate) use merge::{read_tensors, write_checkpoint};

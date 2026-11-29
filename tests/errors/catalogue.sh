@@ -17,6 +17,7 @@
 # Usage: tests/errors/catalogue.sh   (STER selects the binary, default .build/kompilator/debug/ster)
 set -eu
 cd "$(dirname "$0")/../.."
+. tests/names.sh
 BIN=${STER:-.build/kompilator/debug/ster}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -25,6 +26,8 @@ REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 BASELINES="--repository . --uncatalogued tests/errors/uncatalogued.json --untested tests/errors/untested.json"
@@ -57,16 +60,16 @@ LIST=$out
 # Every cause, Ster's own and those of the functionalities it uses from
 # another package (wisent-errors' telemetry), names its code, exit status and
 # test; Ster's own are documented on Ster's pages.
-printf '%s' "$LIST" | jq -e '
+printf '%s' "$LIST" | jq -e --arg pages "https://github.com/$OWN_OWNER_REPOSITORY/blob/main/docs/guide/errors/" '
   (.functionalities | length > 0)
   and all(.functionalities[]; all(.causes[]; .code != null and (.exit | type == "number") and (.test | contains("::"))))
   and all(.functionalities[] | select(.operation | startswith("ster."));
-    all(.causes[]; .doc | startswith("https://github.com/wisent-ai/ster/blob/main/docs/guide/errors/")))' >/dev/null \
+    all(.causes[]; .doc | startswith($pages)))' >/dev/null \
   || fail "errors list does not answer every cause with its code, exit, test and doc: $LIST"
 passed "errors list answers every functionality with its causes"
 
 PAGES=$(printf '%s' "$LIST" | jq -r '.functionalities[] | select(.operation | startswith("ster.")) | .docs' | sort -u \
-  | sed 's|^https://github.com/wisent-ai/ster/blob/main/||')
+  | sed "s|^https://github.com/$OWN_OWNER_REPOSITORY/blob/main/||")
 for page in $PAGES; do
   [ -f "$page" ] || fail "a functionality is listed on $page, which this checkout does not hold"
   "$BIN" errors list --markdown --page "$page" >"$ROOT/markdown.md"
@@ -89,9 +92,9 @@ passed "errors check passes on this checkout"
 
 show_refuses_an_undeclared_functionality() {
   run 2 errors show ster.nothing
-  said "showing the failure catalogue of ster.nothing: no functionality of this ster declares a catalogue under ster.nothing; observed: declared functionalities: ster.errors, "
+  said "showing the failure catalogue of ster.nothing: no functionality of this $OWN_PROGRAM declares a catalogue under ster.nothing; observed: declared functionalities: ster.errors, "
   said ", ster.workspace.store, "
-  said "fix: name one of the declared functionalities; \`ster errors list\` prints them"
+  said "fix: name one of the declared functionalities; \`$OWN_PROGRAM errors list\` prints them"
   passed show_refuses_an_undeclared_functionality
 }
 
@@ -119,7 +122,7 @@ check_finds_a_baseline_entry_no_longer_needed() {
   jq '. + ["workspace import"]' tests/errors/uncatalogued.json >"$ROOT/stale.json"
   run 1 errors check --repository . --uncatalogued "$ROOT/stale.json" --untested tests/errors/untested.json
   said "checking the failure catalogue: 1 finding(s)"
-  printf '%s' "$out" | jq -e '.findings == ["the uncatalogued baseline still allows ster workspace import, but a functionality names it now; remove it from the baseline"]' >/dev/null \
+  printf '%s' "$out" | jq -e --arg program "$OWN_PROGRAM" '.findings == ["the uncatalogued baseline still allows \($program) workspace import, but a functionality names it now; remove it from the baseline"]' >/dev/null \
     || fail "errors check does not name the stale baseline entry: $out"
   passed check_finds_a_baseline_entry_no_longer_needed
 }
