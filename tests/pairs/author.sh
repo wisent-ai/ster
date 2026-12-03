@@ -1,5 +1,5 @@
 #!/bin/sh
-# Real test of authoring a pair set one pair at a time (`ster.pairs.add`,
+# Real test of authoring a pair set one pair at a time (`<program>.pairs.add`,
 # `.remove` and `.edit`, and the layers `.index` and `.side` they use),
 # through the built binary, on files this run creates under its own directory.
 #
@@ -10,10 +10,11 @@
 # missing file stays missing), an edit naming no change, and an index past the
 # end for edit and remove; the file is read after each and is as it was.
 #
-# Usage: tests/pairs/author.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/pairs/author.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/pairs-author/$RUN"
@@ -22,6 +23,8 @@ ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 SET="$ROOT/set.json"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -37,8 +40,8 @@ run() {
   status=$?
   set -e
   err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in

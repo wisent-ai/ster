@@ -8,9 +8,9 @@ mod row;
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use anyhow::Result;
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
+use dane::Value;
 
 use crate::decide::{Example, ExampleSet, Question, Request};
 use crate::failures::{Refused, Rejections, decide::pipeline as causes, file, refuse};
@@ -18,14 +18,14 @@ use crate::failures::{Refused, Rejections, decide::pipeline as causes, file, ref
 /// One refused row: its line, the refusal as a reader meets it, and its
 /// declared cause (`functionality`, `id`, `docs`, `code`, `exit`, `usage`,
 /// `retryable`, `remedy`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Rejected {
     pub line: usize,
-    #[serde(flatten)]
+    #[data(flatten)]
     pub refused: Refused,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct ImportReport {
     pub source: String,
     pub rows: usize,
@@ -81,6 +81,7 @@ pub fn import_jsonl(
                 state: Value::String(row.context),
                 model: None,
                 questions: BTreeMap::from([(question_id.to_owned(), question)]),
+                images: Vec::new(),
             },
             answers: BTreeMap::from([(
                 question_id.to_owned(),

@@ -11,8 +11,8 @@
 
 use std::collections::HashMap;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::artifact::ContrastivePair;
 use crate::failures::{pairs::inspect, refuse};
@@ -69,8 +69,8 @@ impl DedupeOptions {
 }
 
 /// Why a pair was rejected, and which earlier pair it collided with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ToData)]
+#[data(tag = "kind", rename_all = "snake_case")]
 pub enum Duplicate {
     /// Byte-identical after normalisation.
     Exact { of: usize },

@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # Exercises the actual CLI with a caller-supplied published checkpoint, never toy weights.
 # Use a local Qwen3 checkpoint whose attention width differs from hidden_size.
-# Required inputs: STER, STER_TEST_MODEL, STER_TEST_EXAMPLES, STER_TEST_LEARNING_RATE,
-# STER_TEST_MAX_SEQUENCE. Reports retain source, binary and checkpoint identities.
+# Required inputs: BINARY, the product's `TEST_MODEL` variable, the product's `TEST_EXAMPLES` variable, the product's `TEST_LEARNING_RATE` variable,
+# the product's `TEST_MAX_SEQUENCE` variable. Reports retain source, binary and checkpoint identities.
 # Shell positional parameters and statuses follow https://www.gnu.org/software/bash/manual/bash.html#Special-Parameters
 set -eu
 cd "$(dirname "$0")/../../.."
-BIN=${STER:?set STER to the built Ster binary}
-SOURCE=${STER_TEST_MODEL:?set STER_TEST_MODEL to an absolute published checkpoint directory}
-EXAMPLES=${STER_TEST_EXAMPLES:?set STER_TEST_EXAMPLES to real supervised examples}
-RATE=${STER_TEST_LEARNING_RATE:?set STER_TEST_LEARNING_RATE explicitly}
-SEQUENCE=${STER_TEST_MAX_SEQUENCE:?set STER_TEST_MAX_SEQUENCE explicitly}
+. tests/support/names.sh
+BIN=${BINARY:?set BINARY to the built ${OWN_NAME} binary}
+SOURCE=$(required_own TEST_MODEL "an absolute published checkpoint directory") || exit 1
+EXAMPLES=$(required_own TEST_EXAMPLES "real supervised examples") || exit 1
+RATE=$(required_own TEST_LEARNING_RATE "the learning rate, explicitly") || exit 1
+SEQUENCE=$(required_own TEST_MAX_SEQUENCE "the longest sequence, explicitly") || exit 1
 ROOT="$PWD/target/real-tests/tuning/projection-widths-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$ROOT/model" "$ROOT/home"
 # The binary runs under this run's own home, never the operator's; the
 # checkpoint is a local directory, so no Hub cache is read.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 REPORT="$ROOT/report.txt"
 MODEL="$ROOT/model"
 ADAPTER="$ROOT/adapter.safetensors"

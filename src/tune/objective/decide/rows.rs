@@ -1,9 +1,9 @@
 //! The training rows of calibrated decision training, and the loss each one
 //! produces.
 
-use anyhow::Result;
-use candle_core::{D, DType, IndexOp, Tensor};
-use candle_nn::ops::log_softmax;
+use wisent_errors::Fallible as Result;
+use tensory::{D, DType, IndexOp, Tensor};
+use neurony::ops::log_softmax;
 
 use crate::{
     decide::{ExampleSet, Question, Request, render_rows},
@@ -13,11 +13,13 @@ use crate::{
 };
 
 /// One training row: the tokens, which letter position holds the correct
-/// option, and the token ids each letter position may be spelled with.
+/// option, the token ids each letter position may be spelled with, and the
+/// example whose images its image tokens read.
 pub(super) struct TrainingRow {
     pub(super) ids: Vec<u32>,
     truth: usize,
     labels: Vec<Vec<u32>>,
+    pub(super) example: usize,
 }
 
 /// Every row the labelled questions of `examples` render to, with what was
@@ -65,6 +67,7 @@ pub(super) fn training_rows(
                 .iter()
                 .map(|(id, question, _)| ((*id).clone(), (*question).clone()))
                 .collect(),
+            images: example.request.images.clone(),
         };
         questions.extend(labelled.iter().map(|(id, _, _)| (*id).clone()));
         // In the order `request.questions` iterates: both follow the ids.
@@ -98,6 +101,7 @@ pub(super) fn training_rows(
                 ids: row.ids,
                 truth,
                 labels: spellings,
+                example: index,
             });
         }
     }

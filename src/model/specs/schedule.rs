@@ -1,7 +1,7 @@
 //! Which layers run, in what order and how often: DeciLM's per-layer plans,
 //! loops, HRM-Text's recurrence and Solar's skip connections.
 
-use candle_core::Tensor;
+use tensory::Tensor;
 
 /// One DeciLM layer (`block_configs`): its key-value heads, `None` for a
 /// no-op attention, and its feed-forward width, `None` for a no-op
@@ -82,7 +82,7 @@ impl SkipConnections {
         layer: usize,
         hidden: Tensor,
         kept: &mut [Option<Tensor>; 2],
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let listed = |set: u128| layer < u128::BITS as usize && set & (1u128 << layer) != 0;
         for (save, slot) in self.save.iter().zip(kept.iter_mut()) {
             if listed(*save) {

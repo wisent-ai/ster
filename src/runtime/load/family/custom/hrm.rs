@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{Architecture, GateFunction, Names, NormKind, QkvLayout, Recurrence};
 use crate::runtime::load::family::read::{flag, flag_or, number, whole, whole_or};
@@ -45,7 +47,7 @@ pub(in crate::runtime::load::family) fn hrm_text(
             OutOfRange,
             in raw,
             ["H_cycles", "L_cycles", "num_layers_per_stack", "num_hidden_layers"],
-            "{} runs {high_cycles} high cycles of {low_cycles} low passes over stacks of {per_stack} layers; Ster runs at least one layer and one cycle, and at most {} layers in all",
+            "{} runs {high_cycles} high cycles of {low_cycles} low passes over stacks of {per_stack} layers; {NAME} runs at least one layer and one cycle, and at most {} layers in all",
             path.display(),
             u128::BITS
         );

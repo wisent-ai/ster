@@ -1,26 +1,27 @@
 #!/bin/sh
 # Real test of how rewriting a checkpoint with a trained artifact fails:
-# fitting it to the checkpoint (`ster.tune.fit`), reading and writing the
-# checkpoint (`ster.tune.write`), and removing a steering direction
-# (`ster.tune.ablate`), through `ster tune merge`, `ster tune export` and
-# `ster vector ablate` on the four-layer fixture.
+# fitting it to the checkpoint (`<program>.tune.fit`), reading and writing the
+# checkpoint (`<program>.tune.write`), and removing a steering direction
+# (`<program>.tune.ablate`), through `<program> tune merge`, `<program> tune export` and
+# `<program> vector ablate` on the four-layer fixture.
 #
-# The artifacts are a real adapter `ster tune sft` trains, a real reward
-# model `ster tune reward` trains, and adapters and directions written by
+# The artifacts are a real adapter `<program> tune sft` trains, a real reward
+# model `<program> tune reward` trains, and adapters and directions written by
 # hand where no trainer writes one (another width, a layer past the model,
 # a direction of length zero). The checkpoints are copies of the fixture
-# with one thing broken, and one written by hand whose query projection is
-# 8 by 8 and whose attention output writes 32 rows, which the config it
-# carries does not describe.
+# with one thing broken, one written by hand whose query projection is 8
+# by 8 and whose attention output writes 32 rows, which the config it
+# carries does not describe, and one whose attention output is stored in
+# F8_E8M0, a dtype Candle computes nothing in.
 #
-# Usage: tests/tuning/scales/rewrite.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/tuning/scales/rewrite.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=rewrite
 . "$(dirname "$0")/../harness.sh"
 
 sft_adapter trained
 TRAINED="$ADAPTER"
 OUTPUTS=0
-# merge EXPECTED MODEL ADAPTER [OUTPUT]: ster tune merge, into OUTPUT or a
+# merge EXPECTED MODEL ADAPTER [OUTPUT]: <program> tune merge, into OUTPUT or a
 # fresh directory of this run.
 merge() {
   OUTPUTS=$((OUTPUTS + 1))
@@ -39,7 +40,7 @@ copy() {
 # hand, rank 1, its sidecar SIDECAR completed, its weights HEADER over DATA.
 handmade() {
   ADAPTER="$ROOT/$1.safetensors"
-  printf '%s' "$3" | jq --arg model "$2" '. + {schema_version: 1, product: "ster", kind: "adapter",
+  printf '%s' "$3" | jq --arg model "$2" '. + {schema_version: 1, product: "'"${OWN_ID}"'", kind: "adapter",
     model: $model, model_revision: null, rank: 1, alpha: 1, train: {}}' >"$ROOT/$1.json"
   safetensors "$ADAPTER" "$4" "$5"
 }
@@ -59,11 +60,11 @@ safetensors "$HAND/model.safetensors" \
 direction() {
   VECTOR="$ROOT/$1.json"
   jq -n --arg model "$2" --argjson layer "$3" --argjson value "$4" '{schema_version: 1,
-    product: "ster", model: $model, model_revision: null, trait_name: "calm", method: "handmade",
+    product: "'"${OWN_ID}"'", model: $model, model_revision: null, trait_name: "calm", method: "handmade",
     hidden_size: 64, vectors: [{layer: $layer, values: [range(64) | $value], train_margin: 0,
     train_accuracy: 0}]}' >"$VECTOR"
 }
-# ablate EXPECTED MODEL STRENGTH: ster vector ablate of $VECTOR.
+# ablate EXPECTED MODEL STRENGTH: <program> vector ablate of $VECTOR.
 ablate() {
   OUTPUTS=$((OUTPUTS + 1))
   run "$1" vector ablate --model "$2" --vector "$VECTOR" --strength "$3" --output "$ROOT/ablated-$OUTPUTS"
@@ -102,7 +103,7 @@ a_gguf_checkpoint_is_refused_by_merge() {
   gguf gguf
   merge 1 "$COPY" "$ADAPTER"
   said "Error: merging artifact $ADAPTER: $COPY is a GGUF checkpoint, and an adapter is merged into safetensors weights only"
-  said "fix: run the adapter on it unmerged (\`ster generate --model $COPY --adapter $ADAPTER --prompt …\`)"
+  said "fix: run the adapter on it unmerged (\`$OWN_PROGRAM generate --model $COPY --adapter $ADAPTER --prompt …\`)"
   passed a_gguf_checkpoint_is_refused_by_merge
 }
 
@@ -218,6 +219,24 @@ a_write_of_another_width_is_refused() {
   passed a_write_of_another_width_is_refused
 }
 
+# A checkpoint written by hand whose attention output is stored in
+# F8_E8M0, a dtype Candle loads and computes nothing in.
+an_update_the_device_does_not_compute_is_refused() {
+  E8M0="$ROOT/e8m0"
+  mkdir -p "$E8M0"
+  cp "$MODEL/config.json" "$MODEL/tokenizer.json" "$E8M0/"
+  floats "$ROOT/e8m0.data" 1024 "$ZERO"
+  safetensors "$E8M0/model.safetensors" \
+    '{"model.layers.0.self_attn.o_proj.weight":{"dtype":"F8_E8M0","shape":[64,64],"data_offsets":[0,4096]}}' \
+    "$ROOT/e8m0.data"
+  direction e8m0-direction "$E8M0" 0 0.5
+  ablate 1 "$E8M0" 1
+  said "Error: ablating the output projection of layer 0: the shapes fit, and the device did not compute the update into model.layers.0.self_attn.o_proj.weight: it has no memory left for the dense update, or does not compute in the weight's dtype; observed: model.layers.0.self_attn.o_proj.weight: [64, 64], stored in the checkpoint of $E8M0; the device answered: unsupported dtype F8E8M0 for op to_dtype"
+  said "; fix: store model.layers.0.self_attn.o_proj.weight in a dtype Candle computes in (f32, f16 or bf16) and run again; on a machine out of memory, free host memory first"
+  [ ! -e "$ROOT/ablated-$OUTPUTS" ] || fail "a refused ablation wrote $ROOT/ablated-$OUTPUTS"
+  passed an_update_the_device_does_not_compute_is_refused
+}
+
 a_reward_model_is_refused_by_merge
 a_reward_model_is_refused_by_export
 an_artifact_for_another_model_is_refused
@@ -235,6 +254,7 @@ a_tokenizer_that_cannot_be_copied_is_refused
 an_ablation_strength_of_zero_is_refused
 a_direction_of_length_zero_is_refused
 a_write_of_another_width_is_refused
+an_update_the_device_does_not_compute_is_refused
 
 touch "$ROOT/passed"
 echo "PASS" >>"$REPORT"

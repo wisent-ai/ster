@@ -1,12 +1,12 @@
 #!/bin/sh
-# Real test of how holding pairs out fails (`ster.vector.holdout`) and how
-# naming the sizes of a curve fails (`ster.vector.curve`), through `ster
-# vector optimize` and `ster vector curve` on the eight example pairs. Each
+# Real test of how holding pairs out fails (`<program>.vector.holdout`) and how
+# naming the sizes of a curve fails (`<program>.vector.curve`), through `<program>
+# vector optimize` and `<program> vector curve` on the eight example pairs. Each
 # names a checkpoint that does not exist and is refused by its own cause
 # all the same, which proves it was checked before any weight was read; and
 # nothing is written. The run's home is tests/runtime/harness.sh's.
 #
-# Usage: tests/steering/vectors/holdout.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/steering/vectors/holdout.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=steering-holdout . "$(dirname "$0")/../../runtime/harness.sh"
 # A model directory that does not exist: a refusal that names the holdout
 # rather than the missing checkpoint was raised before any load.

@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::failures::model::tokenizer::{CONFIG_MALFORMED, json_refusal, read_refusal};
 use crate::model::keys::{list, mistyped, text, within};
@@ -20,7 +20,7 @@ pub fn end_of_sequence(tokenizer_config: Option<&Path>, tokenizer: &Path) -> Res
     let read = |path: &Path| -> Result<Value> {
         let bytes =
             std::fs::read(path).map_err(|error| read_refusal("tokenizer file", path, &error))?;
-        serde_json::from_slice(&bytes)
+        dane::from_slice(&bytes)
             .map_err(|error| json_refusal(&CONFIG_MALFORMED, "tokenizer config", path, &error))
     };
     let Some(tokenizer_config) = tokenizer_config else {

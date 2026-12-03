@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Real test of `ster pairs synthesize` with the refusal judgement the writing
-# model makes, and of the model-free `ster pairs inspect`, through the built
+# Real test of `<program> pairs synthesize` with the refusal judgement the writing
+# model makes, and of the model-free `<program> pairs inspect`, through the built
 # binary and a real instruct checkpoint.
 #
 # Synthesis asks the writing model, once per answer, whether the answer
@@ -12,28 +12,32 @@
 # needs a model and inspect loads none. The request path must agree. Every
 # command, whether it was accepted, and its answer go to the run's report.txt.
 #
-# Ster assumes no dedupe, balance or sampling setting, so the caller states
-# every one in STER_SYNTHESIS_SETTINGS, a JSON object with count,
+# the product assumes no dedupe, balance or sampling setting, so the caller states
+# every one in the product's `SYNTHESIS_SETTINGS` variable, a JSON object with count,
 # retry_multiplier, dedupe_bits, dedupe_bands, unbalanced_ratio,
 # max_new_tokens, temperature, top_p and seed; a missing key is refused by name.
 #
-# Usage: STER=.build/kompilator/release/ster STER_SYNTHESIS_MODEL=<instruct model id> \
-#   STER_SYNTHESIS_DEVICE=<cpu|metal|cuda> STER_SYNTHESIS_SETTINGS='{...}' \
+# Usage: BINARY=.build/kompilator/release/<program> the product's `SYNTHESIS_MODEL` variable=<instruct model id> \
+#   the product's `SYNTHESIS_DEVICE` variable=<cpu|metal|cuda> the product's `SYNTHESIS_SETTINGS` variable='{...}' \
 #   tests/synthesis/judged.sh
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:?set STER to the ster binary under test, e.g. STER=.build/kompilator/release/ster}
-MODEL=${STER_SYNTHESIS_MODEL:?set STER_SYNTHESIS_MODEL to the instruct checkpoint that writes and judges the pairs}
-DEVICE=${STER_SYNTHESIS_DEVICE:?set STER_SYNTHESIS_DEVICE to the device the checkpoint runs on}
-SETTINGS=${STER_SYNTHESIS_SETTINGS:?set STER_SYNTHESIS_SETTINGS to the JSON object of the run settings}
+. tests/support/names.sh
+BIN=${BINARY:?set BINARY to the ${OWN_ID} binary under test, e.g. BINARY=.build/kompilator/release/${OWN_ID}}
+MODEL=$(required_own SYNTHESIS_MODEL "the instruct checkpoint that writes and judges the pairs") || exit 1
+DEVICE=$(required_own SYNTHESIS_DEVICE "the device the checkpoint runs on") || exit 1
+SETTINGS=$(required_own SYNTHESIS_SETTINGS "the JSON object of the run settings") || exit 1
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/synthesis/judged-$RUN"
 REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's. A Hub
-# model id is fetched into the Hub cache STER_TEST_HF_HOME names, or into
+# model id is fetched into the Hub cache the product's `TEST_HF_HOME` variable names, or into
 # one of this run's own.
-export HOME="$ROOT/home" HF_HOME="${STER_TEST_HF_HOME:-$ROOT/home/huggingface}"
+HF_HOME=$(own_value TEST_HF_HOME)
+export HOME="$ROOT/home" HF_HOME="${HF_HOME:-$ROOT/home/huggingface}"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 echo "model: $MODEL on $DEVICE" >>"$REPORT"
@@ -45,7 +49,7 @@ fail() {
 }
 setting() {
   echo "$SETTINGS" | jq -e --arg key "$1" 'has($key)' >/dev/null ||
-    fail "STER_SYNTHESIS_SETTINGS has no $1"
+    fail "${OWN_PREFIX}SYNTHESIS_SETTINGS has no $1"
   echo "$SETTINGS" | jq -r --arg key "$1" '.[$key]'
 }
 run() {
@@ -57,7 +61,7 @@ run() {
     if "$BIN" "$@" &>"$ROOT/output" </dev/null; then outcome=accepted; else outcome=refused; fi
   fi
   out=$(cat "$ROOT/output")
-  printf '$ ster %s\noutcome: %s\noutput: %s\n\n' "$*" "$outcome" "$out" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' %s\noutcome: %s\noutput: %s\n\n' "$*" "$outcome" "$out" >>"$REPORT"
   [ "$outcome" = "$expected" ] || fail "$* was $outcome, expected $expected: $out"
 }
 check() {
@@ -87,8 +91,8 @@ run refused pairs synthesize --generator local --model "$MODEL" --device "$DEVIC
 refused "unexpected argument '--refusal-threshold'"
 run refused pairs synthesize --generator cloud --output "$SET" "${SYNTHESIS[@]}"
 refused "invalid value 'cloud' for '--generator <GENERATOR>'"
-run refused pairs synthesize --generator brama --output "$SET" "${SYNTHESIS[@]}"
-refused "pairs synthesize with --generator brama requires --generator-model"
+run refused pairs synthesize --generator "$GATEWAY_ID" --output "$SET" "${SYNTHESIS[@]}"
+refused "pairs synthesize with --generator ${GATEWAY_ID} requires --generator-model"
 
 run accepted pairs synthesize --generator local --model "$MODEL" --device "$DEVICE" \
   --output "$SET" "${SYNTHESIS[@]}"
@@ -109,11 +113,11 @@ CLI_INSPECT=$(echo "$out" | jq -c .)
 run refused pairs inspect "${INSPECT[@]}" --refusal-threshold "$TEMPERATURE"
 refused "unexpected argument '--refusal-threshold'"
 
-# The desktop's path: the same audit through `ster request pairs/inspect`.
+# The desktop's path: the same audit through `<program> request pairs/inspect`.
 BODY=$(jq -cn --arg pairs "$CALM" --argjson bits "$BITS" --argjson bands "$BANDS" --argjson ratio "$RATIO" \
   '{pairs: $pairs, dedupeBits: $bits, dedupeBands: $bands, unbalancedRatio: $ratio}')
 if echo "$BODY" | "$BIN" request pairs/inspect >"$ROOT/request.ndjson"; then outcome=accepted; else outcome=refused; fi
-printf '$ ster request pairs/inspect <<< %s\noutcome: %s\noutput: %s\n\n' "$BODY" "$outcome" "$(cat "$ROOT/request.ndjson")" >>"$REPORT"
+printf '$ '"${OWN_ID}"' request pairs/inspect <<< %s\noutcome: %s\noutput: %s\n\n' "$BODY" "$outcome" "$(cat "$ROOT/request.ndjson")" >>"$REPORT"
 check "the request completes" "$outcome" "accepted"
 check "the request answers the CLI's audit" \
   "$(jq -c 'select(.type == "result") | .json' "$ROOT/request.ndjson")" "$CLI_INSPECT"

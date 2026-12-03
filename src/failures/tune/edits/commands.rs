@@ -11,20 +11,24 @@ use super::super::workspace::ACTIVE;
 use super::super::workflow::prompts::PROMPTS;
 use super::DOCS;
 use super::checkpoint::SAVE;
+use super::environment::ENVIRONMENT;
 use super::examples::EXAMPLES;
 use super::objectives::OBJECTIVES;
 use super::policy::REWARD;
 use super::resume::RESUME;
 use super::rollout::ROLLOUT;
+use super::distributed::RANKS;
+use super::full::FULL;
 use super::run::RUN;
 use super::settings::SETTINGS;
+use super::updates::UPDATE;
 
 /// `ster tune sft`: supervised fine-tuning on prompt and completion examples.
 pub static SFT: Operation = Operation {
     id: "ster.tune.sft",
-    entries: &["ster tune sft", "ster request tune/sft"],
+    entries: &[concat!(crate::own_program!(), " tune sft"), concat!(crate::own_program!(), " request tune/sft")],
     uses: &[
-        &SPEC, &SETTINGS, &EXAMPLES, &LOAD, &RUN, &RESUME, &SAVE, &ARTIFACT,
+        &SPEC, &SETTINGS, &EXAMPLES, &LOAD, &RUN, &RESUME, &SAVE, &RANKS, &FULL, &ARTIFACT,
     ],
     summary: "train LoRA adapters on prompt and completion examples, the loss taken over each completion only",
     docs: DOCS,
@@ -36,12 +40,12 @@ pub static SFT: Operation = Operation {
 pub static PREFERENCE: Operation = Operation {
     id: "ster.tune.preference",
     entries: &[
-        "ster tune dpo",
-        "ster tune bipo",
-        "ster tune reward",
-        "ster request tune/dpo",
-        "ster request tune/bipo",
-        "ster request tune/reward",
+        concat!(crate::own_program!(), " tune dpo"),
+        concat!(crate::own_program!(), " tune bipo"),
+        concat!(crate::own_program!(), " tune reward"),
+        concat!(crate::own_program!(), " request tune/dpo"),
+        concat!(crate::own_program!(), " request tune/bipo"),
+        concat!(crate::own_program!(), " request tune/reward"),
     ],
     uses: &[
         &SPEC,
@@ -53,6 +57,8 @@ pub static PREFERENCE: Operation = Operation {
         &RUN,
         &RESUME,
         &SAVE,
+        &RANKS,
+        &FULL,
         &ARTIFACT,
     ],
     summary: "train on contrastive pairs: LoRA adapters that prefer each positive side (DPO, IPO), one steering vector both ways (BiPO), or a scalar reward head that ranks the two sides",
@@ -64,10 +70,10 @@ pub static PREFERENCE: Operation = Operation {
 /// `ster tune grpo`: policy optimization against a reward.
 pub static GRPO: Operation = Operation {
     id: "ster.tune.grpo",
-    entries: &["ster tune grpo", "ster request tune/grpo"],
+    entries: &[concat!(crate::own_program!(), " tune grpo"), concat!(crate::own_program!(), " request tune/grpo")],
     uses: &[
-        &SPEC, &SETTINGS, &OBJECTIVES, &REWARD, &PROMPTS, &LOAD, &ROLLOUT, &RUN, &RESUME, &SAVE,
-        &ARTIFACT,
+        &SPEC, &SETTINGS, &OBJECTIVES, &UPDATE, &REWARD, &PROMPTS, &LOAD, &ROLLOUT, &RUN, &RESUME, &SAVE,
+        &RANKS, &FULL, &ARTIFACT, &ENVIRONMENT,
     ],
     summary: "optimize LoRA adapters against a reward, each prompt's sampled group its own baseline",
     docs: DOCS,
@@ -78,7 +84,7 @@ pub static GRPO: Operation = Operation {
 /// `ster tune decide`: calibrated decision training on labelled decisions.
 pub static DECIDE: Operation = Operation {
     id: "ster.tune.decide",
-    entries: &["ster tune decide", "ster request tune/decide"],
+    entries: &[concat!(crate::own_program!(), " tune decide"), concat!(crate::own_program!(), " request tune/decide")],
     uses: &[
         &SPEC,
         &SETTINGS,
@@ -87,6 +93,8 @@ pub static DECIDE: Operation = Operation {
         &RUN,
         &RESUME,
         &SAVE,
+        &RANKS,
+        &FULL,
         &ARTIFACT,
     ],
     summary: "train LoRA adapters to answer typed decisions with calibrated probabilities, every option order of each labelled question one row",
@@ -98,7 +106,7 @@ pub static DECIDE: Operation = Operation {
 /// `ster tune evaluate`: held-out loss and perplexity, nothing trained.
 pub static EVALUATE: Operation = Operation {
     id: "ster.tune.evaluate",
-    entries: &["ster tune evaluate", "ster request tune/evaluate"],
+    entries: &[concat!(crate::own_program!(), " tune evaluate"), concat!(crate::own_program!(), " request tune/evaluate")],
     uses: &[&SETTINGS, &EXAMPLES, &LOAD, &RUN],
     summary: "score a checkpoint, with or without an adapter, on held-out examples: loss and perplexity over each completion, nothing trained or written",
     docs: DOCS,

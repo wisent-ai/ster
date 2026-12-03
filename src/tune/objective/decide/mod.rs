@@ -33,19 +33,14 @@
 mod options;
 mod rows;
 
-use anyhow::Result;
-use candle_core::Tensor;
-use candle_nn::{ParamsAdamW, VarMap};
-use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use wisent_errors::Fallible as Result;
+use tensory::Tensor;
+use neurony::VarMap;
+use los::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 pub use options::{DecideOptions, DecideReport};
 
-use super::super::{
-    batch,
-    checkpoint::{Position, optimizer::AdamW},
-    preflight::Trainable,
-    schedule,
-};
+use super::super::{batch, checkpoint::Position, encode::image_digests, preflight::Trainable, run};
 use crate::{decide::ExampleSet, runtime::Runtime, workflow};
 use options::{Running, SUBJECT};
 use rows::{Rows, decision_loss, training_rows};
@@ -74,19 +69,26 @@ pub fn decide(
         skipped_long,
     } = training_rows(runtime, examples, options.permutations, limit)?;
 
-    let fingerprint = options.fingerprint();
-    let mut optimizer = AdamW::over(
+    // Each example's images read once; every rendering of it reads them.
+    let example_pixels: Vec<Vec<Tensor>> = examples
+        .examples
+        .iter()
+        .map(|example| runtime.image_pixels(&example.request.images))
+        .collect::<Result<_>>()?;
+    let pixels: Vec<Vec<Tensor>> = rows.iter().map(|row| example_pixels[row.example].clone()).collect();
+    let mut fingerprint = options.fingerprint();
+    let images = image_digests(examples.examples.iter().map(|example| example.request.images.as_slice()))?;
+    if !images.is_empty() {
+        fingerprint.insert("image_sha256".to_owned(), dane::Value::from(images));
+    }
+    let (mut optimizer, resumed, mut running) = run::start::<Running>(
         varmap,
-        ParamsAdamW {
-            lr: options.learning_rate,
-            ..Default::default()
-        },
+        options.learning_rate,
+        options.max_grad_norm,
+        &options.durable,
+        &fingerprint,
+        SUBJECT,
     )?;
-    let resumed = options.durable.load(&mut optimizer, &fingerprint)?;
-    let mut running: Running = match &resumed {
-        Some(position) => position.running(SUBJECT)?,
-        None => Running::default(),
-    };
     let mut checkpoints = Vec::new();
 
     let lengths: Vec<usize> = rows.iter().map(|row| row.ids.len()).collect();
@@ -95,7 +97,7 @@ pub fn decide(
         batch::steps_per_epoch(rows.len(), options.batch, options.accumulation) * options.epochs;
     let mut order: Vec<usize> = rows.iter().enumerate().map(|(slot, _)| slot).collect();
 
-    for (epoch, _) in std::iter::repeat_n((), options.epochs).enumerate() {
+    for epoch in 0..options.epochs {
         // Reseeded per epoch so a run is reproducible from `seed` alone; a
         // resumed run replays the shuffles of the epochs it skips.
         let mut rng = StdRng::seed_from_u64(options.seed + epoch as u64);
@@ -112,12 +114,14 @@ pub fn decide(
         };
 
         for plan in remaining {
-            optimizer.set_learning_rate(schedule(
+            // This rank's shard of the step; the whole step on one process.
+            let plan = &run::shard(&optimizer, plan, options.batch);
+            run::schedule_step(
+                &mut optimizer,
                 options.learning_rate,
-                optimizer.rates.len(),
                 total_steps,
                 options.warmup_steps,
-            ));
+            );
             let mut summed: Option<Tensor> = None;
             let mut losses: Vec<f64> = Vec::with_capacity(plan.units);
             for forward in &plan.forwards {
@@ -126,11 +130,17 @@ pub fn decide(
                         .iter()
                         .map(|&slot| rows[slot].ids.as_slice())
                         .collect();
-                    // One sequence is one row.
-                    let read =
-                        batch::read_rows(&ids, options.batch, ids.len() / forward.len(), |pass| {
+                    // One sequence is one row; a pass reads its rows' images.
+                    let sides = ids.len() / forward.len();
+                    let read = batch::read_rows_at(&ids, options.batch, sides, |start, pass| {
+                        let held = batch::row_images(&pixels, forward, sides, start, pass.len());
+                        if held.is_empty() {
                             runtime.forward_train_rows(pass)
-                        })?;
+                        } else {
+                            let images = runtime.image_features(&held)?;
+                            runtime.forward_train_image_rows(pass, images)
+                        }
+                    })?;
                     for (logits, &slot) in read.iter().zip(forward) {
                         let value = decision_loss(logits, &rows[slot], runtime)?;
                         losses.push(value.to_scalar::<f32>()? as f64);
@@ -160,16 +170,15 @@ pub fn decide(
                 options.epochs,
                 rows.len()
             ));
-            if options.durable.due(step) {
-                let position = Position {
-                    pass: epoch,
-                    step,
-                    within: running.epoch_units.len(),
-                    running: crate::json::value(&running),
-                };
-                options.durable.save(&optimizer, &fingerprint, &position)?;
-                checkpoints.push(step);
-            }
+            run::keep(
+                &options.durable,
+                &optimizer,
+                &fingerprint,
+                epoch,
+                running.epoch_units.len(),
+                &running,
+                &mut checkpoints,
+            )?;
         }
 
         if running.epoch_units.is_empty() {

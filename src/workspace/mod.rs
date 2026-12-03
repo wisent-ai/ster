@@ -7,8 +7,8 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::failures::{refuse, workspace::manage as causes};
 
@@ -78,14 +78,14 @@ pub fn summary() -> Result<WorkspaceSummary> {
     })
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct WorkspaceSummary {
     pub schema: &'static str,
     pub active_pair_set: Option<String>,
     pub pair_sets: Vec<WorkspacePairSet>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct WorkspacePairSet {
     pub id: String,
     pub path: String,

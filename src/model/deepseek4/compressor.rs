@@ -11,12 +11,12 @@
 //! the call before, kept in the state. Tokens past the last whole window
 //! wait in the state for the next call.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::super::{
     Cache, NormKind, Pass,
-    cache::RotaryTable,
+    cache::{RotaryTable, join_pair, joined, select_pair},
     layer::norm::{Norm, NormSpec},
 };
 use super::attention::rotate_trailing;
@@ -32,6 +32,33 @@ pub(in crate::model) struct CompressorState {
     /// The last window's first series, `kv` and `gate`, `[batch, rate,
     /// width]`.
     overlap: Option<(Tensor, Tensor)>,
+}
+
+impl CompressorState {
+    /// This state for the rows `indices` names, in that order.
+    pub(in crate::model) fn select_rows(&self, indices: &Tensor) -> tensory::Result<Self> {
+        Ok(Self {
+            pending: select_pair(&self.pending, indices)?,
+            entries: self.entries.as_ref().map(|entries| entries.index_select(indices, 0)).transpose()?,
+            count: self.count,
+            overlap: select_pair(&self.overlap, indices)?,
+        })
+    }
+
+    /// The states of decodes standing at one position as one, their rows in
+    /// order: at one position every part has closed the same windows.
+    pub(in crate::model) fn join_rows(parts: &[&Self]) -> tensory::Result<Self> {
+        let entries: Vec<&Tensor> = parts.iter().filter_map(|part| part.entries.as_ref()).collect();
+        let pending: Vec<_> = parts.iter().map(|part| &part.pending).collect();
+        let overlap: Vec<_> = parts.iter().map(|part| &part.overlap).collect();
+        Ok(Self {
+            pending: join_pair(&pending, "a compressor's pending tokens")?,
+            entries: joined(&entries, parts.len(), "a compressor's entries")?,
+            // fallback: no parts have counted no tokens.
+            count: parts.first().map(|part| part.count).unwrap_or_default(),
+            overlap: join_pair(&overlap, "a compressor's last window")?,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +83,7 @@ impl Compressor {
         overlapping: bool,
         eps: f64,
         slot: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let series = if overlapping { 2 } else { 1 };
         Ok(Self {
             key_value: linear_no_bias(hidden, series * width, builder.pp("kv_proj"))?,
@@ -89,7 +116,7 @@ impl Compressor {
         cache: &mut Cache,
         rotation: &RotaryTable,
         pass: Pass,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, _, _) = hidden.dims3()?;
         let key_value = self.key_value.forward(hidden)?;
         let gate = self.gate.forward(hidden)?;
@@ -135,7 +162,7 @@ impl Compressor {
             } else {
                 (key_value, gate)
             };
-            let weights = candle_nn::ops::softmax(&slots_gate.to_dtype(DType::F32)?, 2)?
+            let weights = neurony::ops::softmax(&slots_gate.to_dtype(DType::F32)?, 2)?
                 .to_dtype(slots_kv.dtype())?;
             let pooled = (slots_kv * weights)?.sum(2)?;
             let normed = self.norm.forward(&pooled, pass)?;
@@ -169,7 +196,7 @@ impl Compressor {
         key_value: &Tensor,
         gate: &Tensor,
         state: Option<&mut CompressorState>,
-    ) -> candle_core::Result<(Tensor, Tensor)> {
+    ) -> tensory::Result<(Tensor, Tensor)> {
         let (batch, windows, rate, _) = key_value.dims4()?;
         let width = self.width;
         let first_kv = key_value.narrow(3, 0, width)?;
@@ -207,7 +234,7 @@ impl Compressor {
                 .to_dtype(gate.dtype())?,
             ),
         };
-        let earlier = |prior: &Tensor, series: &Tensor| -> candle_core::Result<Tensor> {
+        let earlier = |prior: &Tensor, series: &Tensor| -> tensory::Result<Tensor> {
             if windows > 1 {
                 Tensor::cat(&[prior, &series.narrow(1, 0, windows - 1)?], 1)
             } else {
@@ -240,8 +267,8 @@ pub(super) fn closed_entries(
     sequence: usize,
     entries: usize,
     rate: usize,
-    device: &candle_core::Device,
-) -> candle_core::Result<Tensor> {
+    device: &tensory::Device,
+) -> tensory::Result<Tensor> {
     let mut hidden = Vec::with_capacity(sequence * entries);
     for query in 0..sequence {
         let threshold = (index_pos + query + 1) / rate;

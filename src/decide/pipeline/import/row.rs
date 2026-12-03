@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value};
+use dane::{Map, Value};
 use wisent_errors::Cause;
 
 use crate::decide::MAX_OPTIONS;

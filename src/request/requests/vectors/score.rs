@@ -1,28 +1,28 @@
 //! `ster request vector/score`: the request of `ster vector score`, every flag
 //! a camelCase field.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use super::super::{ModelRequest, Validate, defaults::*, require};
 use super::ARTIFACT;
 use ster::{ChatChoice, Precision};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct ScoreRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) vector: String,
     /// The layer every token is read at; required.
     pub(in crate::request) layer: usize,
     /// The text to score.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) text: String,
-    #[serde(default = "default_chat_template")]
+    #[data(default = "default_chat_template")]
     pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
+    #[data(default = "default_precision")]
     pub(in crate::request) precision: Precision,
 }
 

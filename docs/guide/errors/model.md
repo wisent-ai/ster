@@ -9,7 +9,7 @@ status it exits with is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/model.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -73,17 +73,6 @@ Started through: run only by the functionalities that use it. Uses: `ster.file`.
 - **Fix:** use a checkpoint that holds its weights: *.safetensors files (Mistral's consolidated*.safetensors beside params.json), or one .gguf file beside a Transformers config and tokenizer
 - **Code:** `not_found`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/loading/load.sh::a_directory_without_weights_is_refused`
-
-<a id="ster-model-checkpoint-hub-client"></a>
-
-### `ster.model.checkpoint.hub-client`
-
-- **What failed:** starting the Hugging Face Hub client for {model}
-- **Cause:** the client's TLS connector could not be built: the system's TLS library or certificate store did not load
-- **Observed state shown:** HF_HOME: {hf_home}; the client answered: {error}
-- **Fix:** repair the system's TLS certificate store, which the client reads, or name a local checkpoint directory instead of a Hub id
-- **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/loading/hub.sh::a_hub_client_that_cannot_start_is_refused`
 
 <a id="ster-model-checkpoint-repository-unknown"></a>
 
@@ -299,6 +288,194 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Fix:** report it at https://github.com/wisent-ai/ster/issues with the model and the command: this is a defect of Ster, not of the text
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/families/decoder.sh::states_of_another_count_are_refused`
+
+## `ster.model.memory`
+
+attend in tiles that never form the whole score matrix, and keep only each layer's input in a training pass, running the layer again during the backward pass
+
+Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.model.memory`: 4 declared cause(s) of its own.
+
+<a id="ster-model-memory-memory-causal-only"></a>
+
+### `ster.model.memory.memory-causal-only`
+
+- **What failed:** setting {settings} on the T5 checkpoint
+- **Cause:** tiled attention and activation checkpointing are built into the causal decoder's attention and layer loop, and a T5 model runs its own encoder and decoder blocks
+- **Observed state shown:** network: encoder-decoder (T5); asked: {settings}
+- **Fix:** leave out --attention-query-tile, --attention-key-tile and --checkpoint-activations, or run the command on a causal-decoder checkpoint
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/memory/checkpointing.sh::a_t5_checkpoint_is_refused`
+
+<a id="ster-model-memory-checkpoint-unsupported"></a>
+
+### `ster.model.memory.checkpoint-unsupported`
+
+- **What failed:** checkpointing the activations of {model}
+- **Cause:** {model}'s layers carry {streams} beside the hidden state from one layer to the next, and a checkpointed layer keeps only its hidden state, so its rerun could not reach what those carry
+- **Observed state shown:** {model}: {streams}
+- **Fix:** leave out --checkpoint-activations for this model
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/memory/checkpointing.sh::a_model_with_streams_beside_the_hidden_state_is_refused`
+
+<a id="ster-model-memory-checkpoint-crossing"></a>
+
+### `ster.model.memory.checkpoint-crossing`
+
+- **What failed:** checkpointing the activations of layer {layer}
+- **Cause:** layer {layer} leaves {left} in the forward pass for a later layer, which reads it past layer {layer}'s hidden state, so the gradient that later layer sends back through it would not reach the input a checkpointed layer keeps
+- **Observed state shown:** layer {layer}: {left} left for a later layer
+- **Fix:** leave out --checkpoint-activations for this model
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/memory/checkpointing.sh::a_layer_sharing_its_keys_is_refused`
+
+<a id="ster-model-memory-tiles-unsupported"></a>
+
+### `ster.model.memory.tiles-unsupported`
+
+- **What failed:** attending in tiles ({flags}) through {model}
+- **Cause:** {model} runs {attention}, which takes each query's scores over every key as one matrix the tiles do not compute, so under these flags it would still form that matrix whole
+- **Observed state shown:** {model}: {attention}
+- **Fix:** leave out --attention-query-tile and --attention-key-tile for this model
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/memory/tiles.sh::an_attention_tiles_do_not_compute_is_refused`
+
+## `ster.model.vision`
+
+read images into a Wisent vision-language checkpoint: its preprocessing file, the image files, and the image tokens their features replace
+
+Started through: run only by the functionalities that use it. Uses: `ster.file`. Failure catalogue `ster.model.vision`: 12 declared cause(s) of its own.
+
+<a id="ster-model-vision-absent"></a>
+
+### `ster.model.vision.absent`
+
+- **What failed:** reading {count} image(s) with {model}
+- **Cause:** {model}'s config states no vision_config, or it is not a Llama-layout decoder, so it has no vision tower to read an image with
+- **Observed state shown:** images: {count}; vision tower: absent
+- **Fix:** drop the images, or load a checkpoint that states vision_config and image_token_id and stores vision_tower.* and multi_modal_projector.* (docs/guide/models/vision.md)
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/runtime/images/place.rs::runtime_images_place_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-preprocessor-absent"></a>
+
+### `ster.model.vision.preprocessor-absent`
+
+- **What failed:** reading {role} {path}
+- **Cause:** the model's config states vision_config, and {path} does not exist: a vision-language checkpoint states its image preprocessing beside config.json
+- **Observed state shown:** {path}: {state}; {parent}
+- **Fix:** write preprocessor_config.json into the checkpoint directory as docs/guide/models/vision.md states it, or load the checkpoint's text decoder without its vision_config
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/models/vision/preprocess.rs::models_vision_preprocess_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-image-undecodable"></a>
+
+### `ster.model.vision.image-undecodable`
+
+- **What failed:** decoding the image {path}
+- **Cause:** {path} is not a PNG or JPEG image of 8-bit samples: {error}
+- **Observed state shown:** {path}: {error}
+- **Fix:** convert the image to an 8-bit PNG (for example `magick {path} -depth 8 image.png`) and pass that file
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/models/vision/preprocess.rs::models_vision_preprocess_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-token-in-text"></a>
+
+### `ster.model.vision.token-in-text`
+
+- **What failed:** placing {placed} image token(s) before the prompt
+- **Cause:** the prompt's text encodes to the image token {token} {found} time(s), at position(s) {positions}, and Ster places every image token itself; a token the text spells would take an image's features without an image
+- **Observed state shown:** image token: {token}; found in the text: {found}; at: {positions}
+- **Fix:** remove the image token's text from the prompt; each image passed is placed before the prompt by itself
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/runtime/images/place.rs::runtime_images_place_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-tokens-unmatched"></a>
+
+### `ster.model.vision.tokens-unmatched`
+
+- **What failed:** splicing image features into the token embeddings
+- **Cause:** the pass holds {positions} position(s) of image token {token}, and the images given with it have {rows} feature rows: every image token takes exactly one row
+- **Observed state shown:** image-token positions: {positions}; feature rows: {rows}
+- **Fix:** report it at https://github.com/wisent-ai/ster/issues with the model and the command: Ster places one run of image tokens per image, so this is a defect of Ster, not of the images
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/models/vision/tower.rs::models_vision_tower_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-images-unread"></a>
+
+### `ster.model.vision.images-unread`
+
+- **What failed:** reading example {index} of {label} to {purpose}
+- **Cause:** example {index} names {count} image(s), and {purpose} scores text only: its passes hand the model no image features, so the image tokens would be read as text
+- **Observed state shown:** example {index}: images {images}
+- **Fix:** drop the images from the examples to {purpose} them as text, or train on them with `ster tune sft`, which reads them
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/images.rs::tuning_images_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-untrainable"></a>
+
+### `ster.model.vision.untrainable`
+
+- **What failed:** {step} vision adapters on the {part} of {model}
+- **Cause:** {model}'s config states no vision_config, so it has no {part} for an adapter to sit beside
+- **Observed state shown:** vision adapters: {part}; vision tower: absent
+- **Fix:** train or attach the adapter on the vision-language checkpoint it was made for, or train without --train-vision
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/vision_adapters.rs::tuning_vision_adapters_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-full-unadapted"></a>
+
+### `ster.model.vision.full-unadapted`
+
+- **What failed:** placing {part} adapters for {subject}
+- **Cause:** a full-parameter run trains the decoder's own weights and places no adapter, so --train-vision {part} would train nothing
+- **Observed state shown:** full: true; train-vision: {part}
+- **Fix:** drop --full and give --rank and --alpha to train adapters on the image path, or drop --train-vision
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/tuning/vision_adapters.rs::tuning_vision_adapters_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-module-unknown"></a>
+
+### `ster.model.vision.module-unknown`
+
+- **What failed:** placing the vision adapter on {module}
+- **Cause:** the adapter adapts {module}, and {place} has no such projection: the adapter was trained on a tower of another depth or layout
+- **Observed state shown:** {place}: {known}
+- **Fix:** attach or merge the adapter into the checkpoint it was trained on
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/vision_adapters.rs::tuning_vision_adapters_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-unexportable"></a>
+
+### `ster.model.vision.unexportable`
+
+- **What failed:** {step} an adapter with {count} vision module(s), the first {module}
+- **Cause:** the format has a place for the decoder's adapters and none for the image path's, so writing it would drop {count} trained pair(s) without a word
+- **Observed state shown:** vision modules: {count}; first: {module}
+- **Fix:** merge the adapter into the checkpoint with `ster tune merge`, which folds the vision adapters in too, or train without --train-vision
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/vision_adapters.rs::tuning_vision_adapters_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-pair-images-unread"></a>
+
+### `ster.model.vision.pair-images-unread`
+
+- **What failed:** reading pair {index} of {label} to {purpose}
+- **Cause:** pair {index} names {count} image(s), and {purpose} reads text only: its passes hand the model no image features, so the image tokens would be read as text
+- **Observed state shown:** pair {index}: images {images}
+- **Fix:** drop the images from the pairs to {purpose} on their text, or train on them with `ster tune dpo` or `ster tune reward`, which read them
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/pair_images.rs::tuning_pair_images_refuses_what_it_cannot_do_and_does_the_rest`
+
+<a id="ster-model-vision-prompt-images-unread"></a>
+
+### `ster.model.vision.prompt-images-unread`
+
+- **What failed:** reading prompt {index} of the prompt set to {purpose}
+- **Cause:** prompt {index} names {count} image(s), and {purpose} reads its prompts as text only: no image features reach the model, so the image tokens would be read as text
+- **Observed state shown:** prompt {index}: images {images}
+- **Fix:** drop the images from the prompts to {purpose} them as text, or train on them with `ster tune grpo`, which reads them
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/tuning/pair_images.rs::tuning_pair_images_refuses_what_it_cannot_do_and_does_the_rest`
 
 ## `ster.model.t5`
 
@@ -607,7 +784,7 @@ Started through: run only by the functionalities that use it. Uses: `ster.model.
 - **Observed state shown:** path: {path} ({state}); asked for as {name}; the reader answered: {error}
 - **Fix:** fetch the complete .gguf file again; a file whose quantization Candle does not read is published in another one beside it
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/loading/load.sh::a_gguf_tensor_that_cannot_be_read_is_refused`
+- **Test:** `tests/models/weights.sh::a_gguf_tensor_that_cannot_be_read_is_refused`
 
 <a id="ster-model-weights-safetensors-unmappable"></a>
 
@@ -651,4 +828,4 @@ Started through: run only by the functionalities that use it. Uses: `ster.model.
 - **Observed state shown:** {shapes}; Candle answered: {error}
 - **Fix:** load at a smaller --precision, on `--device cpu`, or a smaller checkpoint
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/loading/load.sh::weights_the_device_does_not_take_are_refused`
+- **Test:** `tests/models/weights.sh::weights_the_device_does_not_take_are_refused`

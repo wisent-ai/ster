@@ -17,8 +17,8 @@
 //!   every value under one `conv1d`; `in_proj_b` and `in_proj_a` yield `b`
 //!   and the decay input, one per value head; `in_proj_z` the gate.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, Module};
+use tensory::{DType, Tensor};
+use neurony::{Linear, Module};
 
 use crate::model::DeltaRuleSpec;
 
@@ -76,7 +76,7 @@ impl Inputs {
         &self,
         hidden: &Tensor,
         spec: DeltaRuleSpec,
-    ) -> candle_core::Result<Prepared> {
+    ) -> tensory::Result<Prepared> {
         let (batch, sequence, _) = hidden.dims3()?;
         let DeltaRuleSpec {
             key_heads,
@@ -96,7 +96,7 @@ impl Inputs {
                     .forward(hidden)?
                     .reshape((batch, sequence, key_heads, per_head))?;
                 let part =
-                    |start: usize, width: usize, flat: usize| -> candle_core::Result<Tensor> {
+                    |start: usize, width: usize, flat: usize| -> tensory::Result<Tensor> {
                         projected
                             .narrow(3, start, width)?
                             .reshape((batch, sequence, flat))
@@ -135,7 +135,7 @@ impl Inputs {
                 gate,
             } => {
                 let through =
-                    |(down, up): &(Option<Linear>, Linear)| -> candle_core::Result<Tensor> {
+                    |(down, up): &(Option<Linear>, Linear)| -> tensory::Result<Tensor> {
                         match down {
                             Some(down) => up.forward(&down.forward(hidden)?),
                             None => up.forward(hidden),

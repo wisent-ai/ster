@@ -15,20 +15,23 @@
 # It checks that greedy decoding answers, that the batch path answers the
 # same, that the model still answers with its hyper-connections turned off
 # (`enable_ihc: false`, one plain residual stream), and that a `gating_type`
-# Ster does not implement is refused by name. Every command, whether it was
+# the product does not implement is refused by name. Every command, whether it was
 # accepted, and its answer go to the run's report.txt; a failed check stops
 # the run (set -e) after naming itself there.
 #
-# Usage: STER=.build/kompilator/debug/ster STER_TEST_MAX_NEW_TOKENS=<n> STER_TEST_SEED=<n> tests/models/families/hy_v4.sh
+# Usage: BINARY=.build/kompilator/debug/<program> the product's `TEST_MAX_NEW_TOKENS` variable=<n> the product's `TEST_SEED` variable=<n> tests/models/families/hy_v4.sh
 set -eu
 cd "$(dirname "$0")/../../.."
-BIN=${STER:?set STER to the ster binary under test, e.g. STER=.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:?set BINARY to the ${OWN_ID} binary under test, e.g. BINARY=.build/kompilator/debug/${OWN_ID}}
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/models/hy_v4-$RUN"
 REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home and Hub cache, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -47,7 +50,7 @@ run() {
     if "$BIN" "$@" &>"$ROOT/output" </dev/null; then outcome=accepted; else outcome=refused; fi
   fi
   out=$(cat "$ROOT/output")
-  printf '$ ster %s\noutcome: %s\noutput: %s\n\n' "$*" "$outcome" "$out" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' %s\noutcome: %s\noutput: %s\n\n' "$*" "$outcome" "$out" >>"$REPORT"
   [ "$outcome" = "$expected" ] || fail "$* was $outcome, expected $expected: $out"
 }
 check() {
@@ -65,10 +68,10 @@ MODEL=hf-tiny-v2/tiny-random-HYV4ForCausalLM
 PROMPTS=docs/examples/prompts.json
 FIRST=$(jq -r '.prompts | first' "$PROMPTS")
 # The token budget and seed are the experiment's, stated by the caller.
-TOKENS=${STER_TEST_MAX_NEW_TOKENS:?set STER_TEST_MAX_NEW_TOKENS to the experiment token budget}
-SEED=${STER_TEST_SEED:?set STER_TEST_SEED to the experiment seed}
+TOKENS=$(required_own TEST_MAX_NEW_TOKENS "the experiment token budget") || exit 1
+SEED=$(required_own TEST_SEED "the experiment seed") || exit 1
 # Greedy decoding, so two paths can be compared: zero temperature is the
-# native argmax boundary, https://ster.wisent.com/docs/cli/generate
+# native argmax boundary, https://<program>.wisent.com/docs/cli/generate
 SETTINGS=(--max-new-tokens "$TOKENS" --temperature 0 --seed "$SEED" --chat-template off)
 
 run accepted generate --model "$MODEL" --prompt "$FIRST" "${SETTINGS[@]}"

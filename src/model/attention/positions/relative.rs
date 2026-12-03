@@ -10,8 +10,8 @@
 //! under `log_scaling_n_floor`, the scores and the bias at position `p` are
 //! multiplied by `1 + alpha · ln(max((p + 1) / floor, 1))`.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{D, DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::super::{
     Cache, InklingSpec, Mode, NormKind, Pass,
@@ -50,7 +50,7 @@ impl RelativeAttention {
         spec: &InklingSpec,
         eps: f64,
         layer: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let sliding = spec.sliding_layers >> layer & 1 == 1;
         let shape = if sliding { spec.sliding } else { spec.full };
         let block = builder.pp("attn");
@@ -105,7 +105,7 @@ impl RelativeAttention {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = normed.dims3()?;
         let dtype = normed.dtype();
         let heads =
@@ -136,7 +136,7 @@ impl RelativeAttention {
         let total = key.dim(2)?;
         let first_key = (index_pos + sequence) as i64 - total as i64;
         let repeats = self.heads / self.key_value_heads;
-        let repeat = |input: Tensor| -> candle_core::Result<Tensor> {
+        let repeat = |input: Tensor| -> tensory::Result<Tensor> {
             if repeats == 1 {
                 return Ok(input);
             }
@@ -205,8 +205,8 @@ impl RelativeAttention {
         let floor = Tensor::new(f32::NEG_INFINITY, device)?.broadcast_as(scores.shape())?;
         let scores = hidden.where_cond(&floor, &scores)?;
         let weights = match mode.pass {
-            Pass::Inference => candle_nn::ops::softmax_last_dim(&scores.contiguous()?)?,
-            Pass::Differentiable => candle_nn::ops::softmax(&scores, D::Minus1)?,
+            Pass::Inference => neurony::ops::softmax_last_dim(&scores.contiguous()?)?,
+            Pass::Differentiable => neurony::ops::softmax(&scores, D::Minus1)?,
         };
         let attended = weights
             .matmul(&value)?

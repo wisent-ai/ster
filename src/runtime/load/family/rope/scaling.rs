@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use transformatory::models::llama::LlamaConfig;
+use dane::Value;
 
 use crate::model::RopeScaling;
 use crate::runtime::load::family::read::{whole, within, within_or};

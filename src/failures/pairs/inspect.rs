@@ -56,7 +56,7 @@ pub static DEDUPE: Operation = Operation {
 /// Auditing one set without a model.
 pub static INSPECT: Operation = Operation {
     id: "ster.pairs.inspect",
-    entries: &["ster pairs inspect", "ster request pairs/inspect"],
+    entries: &[concat!(crate::own_program!(), " pairs inspect"), concat!(crate::own_program!(), " request pairs/inspect")],
     uses: &[&DEDUPE, &ACTIVE, &FILE],
     summary: "audit a pair set without a model: near-duplicates, the length balance of each pair, and the diversity of its positives",
     docs: DOCS,

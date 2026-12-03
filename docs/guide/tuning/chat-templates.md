@@ -45,9 +45,13 @@ header. The tail includes the turn's end marker, which is right, because the
 model has to learn to stop. Neither half is tokenized with the tokenizer's own
 special tokens, since the rendered string already spells every marker; adding
 them again would put a second begin-of-sequence in the middle of the sequence.
-A preference pair has no prompt — both sides are complete responses — so each
-side is rendered as an assistant turn, which is why `dpo` and `reward` compare
-the same shape `sft` trains.
+A preference pair that states a `prompt` is rendered exactly as a supervised
+example with that prompt and each side as the completion, and only the
+side's tail is scored. A pair without one has no prompt — both sides are
+complete responses — so each side is rendered as an assistant turn. Either
+way `dpo` and `reward` compare the same shape `sft` trains, and a reward
+artifact records which rendering it was trained in (`chat_template`,
+`pair_prompts`) so `grpo` judges its completions in that rendering.
 
 Rendering is done by [`minijinja`](https://crates.io/crates/minijinja), plus the
 two globals Hugging Face's own renderer adds, `raise_exception` and
@@ -92,4 +96,14 @@ The reference declaration's context covers the checked-in examples, so these
 settings score every example in one pass. A checkpoint created from that same
 declaration without the copied chat template refuses a served system turn:
 there is no template in which to place it.
+
+## Conversations, reasoning and tool calls
+
+An example may be a whole conversation (`messages`, with `tool` turns, an
+assistant's `reasoning_content` and `tool_calls`, and the row's `tools`).
+Every assistant turn is a target, and `--reasoning-loss mask` reads the
+reasoning without learning it. A completion or pair side written in the
+Wisent format's markup is rendered as its parts. Wisent's own models use
+[the Wisent conversation format](../models/chat-format.md), which also
+specifies how a sampled turn is parsed back and what a judge is shown.
 

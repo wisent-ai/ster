@@ -1,18 +1,18 @@
 #!/bin/sh
 # Real test of settings a config states that the decoder cannot run, refused
 # while the config is read and before a weight is mapped, through the built
-# binary: one test per reason (`ster.model.config.settings-incomplete`,
+# binary: one test per reason (`<program>.model.config.settings-incomplete`,
 # `-contradictory`, `-out-of-range` and `-malformed`; `-unimplemented` is
 # tests/models/loading/load.sh::a_setting_ster_does_not_implement_is_refused).
 #
-# Each test copies the four-layer Llama fixture `ster model fixture create`
+# Each test copies the four-layer Llama fixture `<program> model fixture create`
 # writes, rewrites its config.json into another family's with jq, and asks
-# `ster generate` to load the copy: the refusal comes from the config alone,
+# `<program> generate` to load the copy: the refusal comes from the config alone,
 # so the fixture's Llama weights are never read.
 #
 # Every command, its exit status and output go to the run's report.txt.
 #
-# Usage: tests/models/loading/settings.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/models/loading/settings.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=models-settings . "$(dirname "$0")/../../runtime/harness.sh"
 
 # config NAME JQ: a copy of the fixture whose config.json is the fixture's

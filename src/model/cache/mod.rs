@@ -2,18 +2,31 @@
 //! masks it has already built, and the keys and values of the tokens behind
 //! it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use candle_core::Result;
-use candle_core::{DType, Device, Tensor};
-use candle_transformers::models::llama::Config;
+use tensory::Result;
+use tensory::{DType, Device, Tensor};
+use transformatory::models::llama::Config;
 
 use super::RopeScaling;
 
+mod masks;
 mod rotary;
+mod rows;
 
 pub(in crate::model) use rotary::{RotaryTable, base_frequencies, yarn_frequencies};
+pub(in crate::model) use rows::{join_pair, joined, select_pair};
 use rotary::rotary_frequencies;
+
+/// One read's attention-head outputs: the layers asked for, and per layer
+/// kept, the last position's output before the output projection,
+/// `[heads, head width]` in F32, with the projection's weight `[hidden,
+/// heads · head width]` in F32.
+#[derive(Debug, Clone, Default)]
+pub struct HeadCapture {
+    pub layers: Vec<usize>,
+    pub outputs: BTreeMap<usize, (Tensor, Tensor)>,
+}
 
 #[derive(Debug, Clone)]
 pub struct Cache {
@@ -53,10 +66,26 @@ pub struct Cache {
     /// The last `emb_neighbor_num - 1` tokens of every sequence, which
     /// LongCat's n-gram embeddings hash the next call's tokens with.
     pub(super) ngram_context: Option<Vec<Vec<u32>>>,
+    /// The image features the next pass splices in at its image tokens,
+    /// taken by that pass (docs/guide/models/vision.md).
+    pub(super) images: Option<super::Images>,
     /// How many earlier chunks a windowed layer's query also sees when the
     /// model attends by chunks (Llama 4, Rnj-1); `None` for sliding
     /// windows.
     pub(super) chunk_lookback: Option<usize>,
+    /// The tiles every grouped-query attention of a pass is computed in,
+    /// which the decoder sets from its [`Memory`](super::Memory) at the
+    /// start of each pass; `None` forms each attention's whole score matrix.
+    pub(super) tiles: Option<super::Tiles>,
+    /// The real length of each row of the padded batch this pass runs, set
+    /// only for the pass of a batch tiled attention masks by rule
+    /// ([`SteeringLlama::forward_batch`](super::SteeringLlama::forward_batch)).
+    pub(super) lengths: Option<Vec<usize>>,
+    /// The attention heads' outputs a read asked for: the layers to keep,
+    /// and, once the pass ran, each one's last-position output before the
+    /// output projection with that projection's weight
+    /// (`ster vector iti`). `None` keeps nothing.
+    pub(super) heads: Option<HeadCapture>,
     /// The global rotation, held in F32 whatever the weights are. See
     /// [`Cache::new`].
     pub(super) global: RotaryTable,
@@ -196,7 +225,11 @@ impl Cache {
             index_mask: None,
             shortcut: None,
             ngram_context: None,
+            images: None,
             chunk_lookback: architecture.chunk_lookback,
+            tiles: None,
+            lengths: None,
+            heads: None,
             global,
             local,
             long,
@@ -205,33 +238,25 @@ impl Cache {
         })
     }
 
-    /// The causal mask for `seq_len` queries starting at `index_pos`, with keys
-    /// beyond `window` positions behind a query hidden too when the layer
-    /// attends through a sliding window, or outside its chunks when the
-    /// model attends by chunks.
-    pub(super) fn mask(
-        &mut self,
-        seq_len: usize,
-        index_pos: usize,
-        window: Option<usize>,
-    ) -> candle_core::Result<Tensor> {
-        let key = (seq_len, index_pos + seq_len, window);
-        if let Some(mask) = self.masks.get(&key) {
-            return Ok(mask.clone());
-        }
-        let key_len = index_pos + seq_len;
-        let mut values: Vec<u8> = vec![Default::default(); seq_len * key_len];
-        for query in 0..seq_len {
-            let absolute_query = index_pos + query;
-            for key_position in 0..key_len {
-                if hidden_key(absolute_query, key_position, window, self.chunk_lookback) {
-                    values[query * key_len + key_position] = 1;
-                }
-            }
-        }
-        let mask = Tensor::from_vec(values, (seq_len, key_len), &self.device)?;
-        self.masks.insert(key, mask.clone());
-        Ok(mask)
+    /// Hands `images` to the next pass through this cache, which splices
+    /// them in at its image tokens and drops them.
+    pub fn set_images(&mut self, images: super::Images) {
+        self.images = Some(images);
+    }
+
+    /// Asks the next pass to keep every attention head's last-position
+    /// output at `layers`, read back by [`Cache::take_heads`].
+    pub fn capture_heads(&mut self, layers: &[usize]) {
+        self.heads = Some(HeadCapture {
+            layers: layers.to_vec(),
+            outputs: BTreeMap::new(),
+        });
+    }
+
+    /// What the last pass kept of the heads [`Cache::capture_heads`] asked
+    /// for, the capture ended.
+    pub fn take_heads(&mut self) -> Option<HeadCapture> {
+        self.heads.take()
     }
 }
 

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Real test of how reading labelled examples fails (`ster.decide.examples`)
-# through the built binary: `ster calibrate` on the lettered fixture
+# Real test of how reading labelled examples fails (`<program>.decide.examples`)
+# through the built binary: `<program> calibrate` on the lettered fixture
 # tests/decide/harness.sh writes, given a missing, unreadable or broken
 # example set, or one whose labels break a rule. Every refusal is made before
 # the checkpoint loads, and no calibration is written.
 #
-# Usage: tests/decide/examples.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/decide/examples.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=examples . "$(dirname "$0")/harness.sh"
 
 jq '{examples: [(. + {answers: {weather: "calm"}})]}' "$ROOT/ok.json" >"$ROOT/examples.json"

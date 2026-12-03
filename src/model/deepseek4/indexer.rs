@@ -1,8 +1,8 @@
 //! DeepSeek-V4's Lightning Indexer: which compressed entries a query on a
 //! sparse layer keeps.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::super::{Cache, Pass, cache::RotaryTable};
 use super::attention::rotate_trailing;
@@ -29,7 +29,7 @@ impl Indexer {
         query_rank: usize,
         (heads, head_dim, top_k, rate): (usize, usize, usize, usize),
         eps: f64,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         Ok(Self {
             compressor: Compressor::load(builder, hidden, head_dim, rate, true, eps, 1)?,
             query: linear_no_bias(query_rank, heads * head_dim, builder.pp("q_b_proj"))?,
@@ -51,7 +51,7 @@ impl Indexer {
         cache: &mut Cache,
         rotation: &RotaryTable,
         pass: Pass,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let keys = self
             .compressor

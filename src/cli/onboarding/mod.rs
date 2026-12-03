@@ -3,10 +3,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
+use ster::names::{NAME, PROGRAM};
 
-const PRODUCT_ID: &str = "ster";
+const PRODUCT_ID: &str = ster::own_id!();
 const JOURNEY_ID: &str = "first-use";
 const JOURNEY_VERSION: &str = "2026-09-05.1";
 const FIRST_SUCCESS_FACT: &str = "contrastive_pair_set_imported";
@@ -25,7 +26,7 @@ pub fn run(reset: bool, import_pairs: Option<&Path>, name: Option<&str>) -> Resu
         let state = fresh_state(&journey);
         save_state(&state)?;
         println!(
-            "Ster first-use journey reset: recorded progress and evidence discarded. Showing the walkthrough again now."
+            "{NAME} first-use journey reset: recorded progress and evidence discarded. Showing the walkthrough again now."
         );
         state
     } else {
@@ -47,14 +48,14 @@ pub fn run(reset: bool, import_pairs: Option<&Path>, name: Option<&str>) -> Resu
             .expect("an accepted import names the workspace copy");
         record_pair_set_imported(Path::new(destination))?;
         println!(
-            "Ster first-use journey complete: the imported pair set is active for training and evaluation."
+            "{NAME} first-use journey complete: the imported pair set is active for training and evaluation."
         );
         return Ok(());
     }
 
     if state.status == "completed" {
         println!(
-            "Ster first-use journey is already complete: a contrastive pair set was imported."
+            "{NAME} first-use journey is already complete: a contrastive pair set was imported."
         );
         return Ok(());
     }
@@ -68,8 +69,10 @@ pub fn run(reset: bool, import_pairs: Option<&Path>, name: Option<&str>) -> Resu
         render(screen);
         let Some(next) = screen.next() else {
             save_state(&state)?;
+            // The journey is about data a person already owns; one who owns
+            // none is told the two commands that write a pair set.
             println!(
-                "\nFirst-use progress saved; import an existing pair set with the command shown above."
+                "\nFirst-use progress saved; import an existing pair set with the command shown above.\nNo pair set yet? `{PROGRAM} pairs add --pairs FILE --positive TEXT --negative TEXT` writes one pair by pair, and `{PROGRAM} pairs synthesize` generates one; import the file it writes the same way."
             );
             return Ok(());
         };

@@ -1,15 +1,15 @@
 #!/bin/sh
 # Real test of how reading a checkpoint's tokenizer fails
-# (`ster.model.tokenizer`), through `ster generate` on copies of the
+# (`<program>.model.tokenizer`), through `<program> generate` on copies of the
 # four-layer fixture whose tokenizer is replaced: a tokenizer.json the
 # tokenizers library cannot read, a PLaMo tokenizer.jsonl written from the
 # fixture's own vocabulary and then broken, and a tiktoken tokenizer.model
 # of two byte tokens. Every refusal exits 1, before any weight is mapped.
 #
-# Usage: tests/models/families/tokenizer.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/models/families/tokenizer.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
-cd "$(dirname "$0")/../../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+cd "$(dirname "$0")/../../.." && . tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/models/tokenizer-$RUN"
@@ -17,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -34,7 +36,7 @@ generate() {
   set -e
   # grep exits 1 when every line was a wait line; any other failure stops the run.
   err=$(grep -v '^czekam\|^koniec czekania\|^blad czekania' "$ROOT/stderr" || [ $? -eq 1 ])  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html
-  printf '$ ster generate --model %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$model" "$status" "$out" "$err" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' generate --model %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$model" "$status" "$out" "$err" >>"$REPORT"
   [ "$status" -eq "$expected" ] || fail "loading $model exited $status, expected $expected: $err"
 }
 said() {
@@ -200,7 +202,7 @@ a_tiktoken_vocabulary_without_its_class_is_refused() {
   glm no-class '{}'
   rm "$COPY/tokenizer_config.json"
   generate 1 "$COPY"
-  said "Error: choosing how to read vocabulary $VOCABULARY: its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so Ster cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer); observed: tokenizer config: absent"
+  said "Error: choosing how to read vocabulary $VOCABULARY: its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so $OWN_NAME cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer); observed: tokenizer config: absent"
   passed a_tiktoken_vocabulary_without_its_class_is_refused
 }
 

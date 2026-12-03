@@ -103,7 +103,7 @@ Started through: `ster workspace import`, `ster onboarding --import-pairs`, `ste
 - **Observed state shown:** file name, its bytes that are not UTF-8 replaced: {file}
 - **Fix:** name the set with --name, or rename the file to a UTF-8 name
 - **Code:** `config`, exit 2; retrying unchanged will not help
-- **Test:** `tests/workspace/failures.sh::a_file_name_that_is_not_utf8_needs_a_name`
+- **Test:** `tests/workspace/names.sh::a_file_name_that_is_not_utf8_needs_a_name`
 
 <a id="ster-workspace-import-name-conflict"></a>
 
@@ -158,7 +158,7 @@ Started through: `ster workspace import`, `ster onboarding --import-pairs`, `ste
 - **Observed state shown:** {path}: not created; {left}; the system answered: {error}
 - **Fix:** keep the workspace on a file system that makes hard links (point XDG_DATA_HOME at one), then import again
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/workspace/failures.sh::a_commit_the_filesystem_refuses_is_rolled_back`
+- **Test:** `tests/workspace/linkless.sh::a_commit_the_filesystem_refuses_is_rolled_back`
 
 ## `ster.workspace.show`
 

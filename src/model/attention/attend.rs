@@ -1,7 +1,7 @@
 //! The scores of a query over its keys, the positional bias and masks laid
 //! on them, and the softmax-weighted values they read.
 
-use candle_core::{DType, Device, Tensor};
+use tensory::{DType, Device, Tensor};
 
 use super::super::{Cache, Mode, Pass, Readout};
 use super::Attention;
@@ -21,8 +21,15 @@ impl Attention {
         index_pos: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (_, _, sequence, _) = query.dims4()?;
+        // Tiles, when the run asked for them, attend the same scores without
+        // ever forming them whole.
+        if let Some(tiles) = cache.tiles {
+            return self.tiled(
+                query, &key, &value, window, mask, index_pos, cache, mode, tiles,
+            );
+        }
         let repeats = self.heads / self.key_value_heads;
         let key = repeat_key_value(key, repeats)?;
         let value = repeat_key_value(value, repeats)?;
@@ -40,12 +47,12 @@ impl Attention {
             // each query's absolute position; the last key sits at the last
             // query's.
             Some(slopes) if self.alibi_root => {
-                let keys = attention.dim(candle_core::D::Minus1)?;
+                let keys = attention.dim(tensory::D::Minus1)?;
                 let first_key = (index_pos + sequence) as f64 - keys as f64;
                 let queries = (Tensor::arange(Default::default(), sequence as u32, attention.device())?
                     .to_dtype(DType::F32)?
                     + index_pos as f64)?
-                    .unsqueeze(candle_core::D::Minus1)?;
+                    .unsqueeze(tensory::D::Minus1)?;
                 let key_positions = (Tensor::arange(Default::default(), keys as u32, attention.device())?
                     .to_dtype(DType::F32)?
                     + first_key)?;
@@ -53,7 +60,7 @@ impl Attention {
                 attention.broadcast_sub(&slopes.broadcast_mul(&distance)?)?
             }
             Some(slopes) => {
-                let keys = attention.dim(candle_core::D::Minus1)?;
+                let keys = attention.dim(tensory::D::Minus1)?;
                 let positions = Tensor::arange(Default::default(), keys as u32, attention.device())?
                     .to_dtype(DType::F32)?;
                 attention.broadcast_add(&slopes.broadcast_mul(&positions)?)?
@@ -66,7 +73,7 @@ impl Attention {
             Some(cap) => ((attention / cap)?.tanh()? * cap)?,
             None => attention,
         };
-        let keys = attention.dim(candle_core::D::Minus1)?;
+        let keys = attention.dim(tensory::D::Minus1)?;
         let attention = match mask {
             // A supplied mask already carries the causal constraint, so it is
             // applied at every batch size instead of only when the query axis
@@ -106,16 +113,16 @@ impl Attention {
             Some(sinks) => {
                 let (batch, heads, queries, keys) = attention.dims4()?;
                 let column = sinks.broadcast_as((batch, heads, queries, 1))?;
-                (Tensor::cat(&[&attention, &column], candle_core::D::Minus1)?, Some(keys))
+                (Tensor::cat(&[&attention, &column], tensory::D::Minus1)?, Some(keys))
             }
             None => (attention, None),
         };
         let attention = match mode.pass {
-            Pass::Inference => candle_nn::ops::softmax_last_dim(&attention.contiguous()?)?,
-            Pass::Differentiable => candle_nn::ops::softmax(&attention, candle_core::D::Minus1)?,
+            Pass::Inference => neurony::ops::softmax_last_dim(&attention.contiguous()?)?,
+            Pass::Differentiable => neurony::ops::softmax(&attention, tensory::D::Minus1)?,
         };
         let attention = match keys {
-            Some(keys) => attention.narrow(candle_core::D::Minus1, Default::default(), keys)?,
+            Some(keys) => attention.narrow(tensory::D::Minus1, Default::default(), keys)?,
             None => attention,
         };
         attention
@@ -146,7 +153,7 @@ pub(super) fn alibi_slopes(heads: usize) -> Vec<f32> {
     slopes
 }
 
-fn repeat_key_value(input: Tensor, repeats: usize) -> candle_core::Result<Tensor> {
+fn repeat_key_value(input: Tensor, repeats: usize) -> tensory::Result<Tensor> {
     if repeats == 1 {
         return Ok(input);
     }
@@ -161,7 +168,7 @@ pub(in crate::model) fn masked_fill(
     values: &Tensor,
     mask: &Tensor,
     replacement: f32,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let replacement = Tensor::new(replacement, values.device())?.broadcast_as(mask.shape())?;
     mask.where_cond(&replacement, values)
 }
@@ -199,19 +206,64 @@ pub(in crate::model) fn padded_causal_mask(
     window: Option<usize>,
     chunk_lookback: Option<usize>,
     device: &Device,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let mut values: Vec<u8> = vec![Default::default(); lengths.len() * sequence * sequence];
     for (row, &length) in lengths.iter().enumerate() {
         let plane = row * sequence * sequence;
         for query in 0..sequence {
             let offset = plane + query * sequence;
-            let visible = (query + 1).min(length);
             for (key, slot) in values[offset..offset + sequence].iter_mut().enumerate() {
-                let hidden = key >= visible
-                    || (query < length && super::super::cache::hidden_key(query, key, window, chunk_lookback));
-                *slot = u8::from(hidden);
+                *slot = u8::from(padded_hidden(query, key, length, window, chunk_lookback));
             }
         }
     }
     Tensor::from_vec(values, (lengths.len(), 1, sequence, sequence), device)
+}
+
+/// [`padded_causal_mask`] for rows that each pack several sequences end to
+/// end, `segments[row]` their lengths in order: a real query also may not
+/// see a key of another sequence in its row, so each sequence attends as it
+/// would alone. Under relative positions (rotary, ALiBi) its scores are the
+/// ones it would have at position zero, so a packed sequence reads what it
+/// reads unpacked; a chunked layer's chunks are absolute and are refused a
+/// packing before this is reached.
+pub(in crate::model) fn packed_causal_mask(
+    segments: &[Vec<usize>],
+    sequence: usize,
+    window: Option<usize>,
+    device: &Device,
+) -> tensory::Result<Tensor> {
+    let mut values: Vec<u8> = vec![Default::default(); segments.len() * sequence * sequence];
+    for (row, lengths) in segments.iter().enumerate() {
+        let length: usize = lengths.iter().sum();
+        let owner: Vec<usize> = lengths
+            .iter()
+            .enumerate()
+            .flat_map(|(segment, &count)| std::iter::repeat_n(segment, count))
+            .collect();
+        let plane = row * sequence * sequence;
+        for query in 0..sequence {
+            let offset = plane + query * sequence;
+            for (key, slot) in values[offset..offset + sequence].iter_mut().enumerate() {
+                let apart = query < length && key < length && owner[query] != owner[key];
+                *slot = u8::from(apart || padded_hidden(query, key, length, window, None));
+            }
+        }
+    }
+    Tensor::from_vec(values, (segments.len(), 1, sequence, sequence), device)
+}
+
+/// Whether `query` of a right-padded row of `length` real tokens may not see
+/// `key`: past the query or the row's last real token, or, for a real query,
+/// outside its window or chunks ([`padded_causal_mask`], whose rule this is).
+pub(in crate::model) fn padded_hidden(
+    query: usize,
+    key: usize,
+    length: usize,
+    window: Option<usize>,
+    chunk_lookback: Option<usize>,
+) -> bool {
+    key >= (query + 1).min(length)
+        || (query < length
+            && super::super::cache::hidden_key(query, key, window, chunk_lookback))
 }

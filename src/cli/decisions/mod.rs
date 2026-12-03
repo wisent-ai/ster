@@ -4,66 +4,34 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use clap::Subcommand;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
+use dane::json;
 use ster::{
     ChatChoice, DecideOptions, Precision, RAW_TEMPERATURE, Runtime,
-    decide::{self, Calibration, ExampleSet, FetchOptions, Schema, SynthesizeOptions},
+    decide::{self, Calibration, ExampleSet, Schema, Steering, SynthesizeOptions},
     inference::Inference,
 };
 
-use super::ModelArgs;
+use super::{ModelArgs, vectors::SteeringArgs};
 
-#[derive(Debug, Subcommand)]
+mod fetch;
+
+#[derive(Debug, Verbs)]
 pub(super) enum DecisionsCommand {
-    /// Read a Hugging Face classification dataset into labelled decisions.
-    Fetch(FetchArgs),
+    /// Read a Hugging Face classification or multiple-choice dataset into labelled decisions.
+    Fetch(fetch::FetchArgs),
     /// Read a JSONL file of {"context", "options", "label"} rows into labelled decisions.
     Import(ImportArgs),
     /// Write labelled decisions with a hosted model through Stado's inference alternatives, one label per state by construction.
     Synthesize(SynthesizeArgs),
     /// Split labelled decisions into a training set and a held-out set.
     Split(SplitArgs),
-    /// Measure a model, with or without an adapter, on held-out labelled decisions.
+    /// Measure a model, with or without an adapter or steering artifacts, on held-out labelled decisions.
     Benchmark(BenchmarkArgs),
 }
 
-#[derive(Debug, clap::Args)]
-pub(super) struct FetchArgs {
-    /// Dataset id on the Hub, such as fancyzhx/ag_news.
-    #[arg(long)]
-    dataset: String,
-    /// The dataset configuration on the Hub; none is assumed.
-    #[arg(long)]
-    config: String,
-    /// The split read, such as train or test; none is assumed.
-    #[arg(long)]
-    split: String,
-    /// The column holding the text each row is about.
-    #[arg(long)]
-    text_field: String,
-    /// The class-label column; its class names become the options.
-    #[arg(long)]
-    label_field: String,
-    /// The id the one question is asked under.
-    #[arg(long)]
-    question_id: String,
-    /// The question asked about every text.
-    #[arg(long)]
-    instructions: String,
-    /// Rows to read.
-    #[arg(long)]
-    count: usize,
-    /// Rows to skip from the start of the split.
-    #[arg(long, default_value_t)]
-    offset: usize,
-    /// Where the labelled decisions are written.
-    #[arg(long)]
-    output: PathBuf,
-}
-
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct ImportArgs {
     /// The JSONL file, one {"context", "options", "label"} row per line.
     #[arg(long)]
@@ -78,7 +46,7 @@ pub(super) struct ImportArgs {
     output: PathBuf,
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct SynthesizeArgs {
     /// The schema: a domain and the questions, with no state.
     #[arg(long)]
@@ -86,28 +54,25 @@ pub(super) struct SynthesizeArgs {
     /// The route the writer asks Stado's inference alternatives for: a Brama alias, a provider/model route or a selector.
     #[arg(long)]
     generator_model: String,
-    /// States written per option of each question; Ster assumes none.
-    #[arg(long)]
+    #[arg(long, help = concat!("States written per option of each question; ", ster::own_name!(), " assumes none"))]
     per_option: usize,
-    /// Attempts allowed per state before an option is given up on; Ster assumes none.
-    #[arg(long)]
+    #[arg(long, help = concat!("Attempts allowed per state before an option is given up on; ", ster::own_name!(), " assumes none"))]
     retry_multiplier: usize,
-    /// Sampling temperature of the writer; above zero, or every attempt replays one state.
+    /// Sampling temperature of the writer; above zero, or every attempt replays one state. Without it the answering alternative's own applies.
     #[arg(long)]
-    temperature: f64,
-    /// The writer's token budget for one state.
+    temperature: Option<f64>,
+    /// The writer's token budget for one state; without it the answering alternative's own applies.
     #[arg(long)]
-    max_tokens: usize,
+    max_tokens: Option<usize>,
     #[arg(long)]
     output: PathBuf,
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct SplitArgs {
     #[arg(long)]
     examples: PathBuf,
-    /// Fraction of examples held out; Ster assumes none.
-    #[arg(long)]
+    #[arg(long, help = concat!("Fraction of examples held out; ", ster::own_name!(), " assumes none"))]
     holdout: f64,
     /// The seed of the shuffle the held-out examples are drawn from.
     #[arg(long)]
@@ -120,18 +85,16 @@ pub(super) struct SplitArgs {
     holdout_output: PathBuf,
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct BenchmarkArgs {
     #[command(flatten)]
     model: ModelArgs,
     /// Held-out labelled decisions.
     #[arg(long)]
     examples: PathBuf,
-    /// A LoRA adapter trained for this exact model, such as one from `ster tune decide`.
-    #[arg(long)]
+    #[arg(long, help = concat!("A LoRA adapter trained for this exact model, such as one from `", ster::own_program!(), " tune decide`"))]
     adapter: Option<PathBuf>,
-    /// A calibration written by `ster calibrate` for this exact model.
-    #[arg(long)]
+    #[arg(long, help = concat!("A calibration written by `", ster::own_program!(), " calibrate` for this exact model"))]
     calibration: Option<PathBuf>,
     #[arg(long, default_value = "auto", value_parser = ChatChoice::parse)]
     chat_template: ChatChoice,
@@ -140,18 +103,20 @@ pub(super) struct BenchmarkArgs {
     /// Option orders each question is shown in; 0 is every cyclic shift.
     #[arg(long, default_value_t)]
     permutations: usize,
-    /// Equal-width confidence bins the expected calibration error is
-    /// measured over; Ster assumes none, and the document records it.
-    #[arg(long)]
+    #[arg(long, help = concat!("Equal-width confidence bins the expected calibration error is measured over; ", ster::own_name!(), " assumes none, and the document records it"))]
     ece_bins: usize,
     /// Where the benchmark document is written.
     #[arg(long)]
     output: PathBuf,
+    /// Read every question a second time with these steering artifacts
+    /// added, and report both reads and how many questions they changed.
+    #[command(flatten)]
+    steering: SteeringArgs,
 }
 
 pub(super) fn run(command: DecisionsCommand) -> Result<()> {
     match command {
-        DecisionsCommand::Fetch(args) => fetch(args),
+        DecisionsCommand::Fetch(args) => fetch::fetch(args),
         DecisionsCommand::Import(args) => import(args),
         DecisionsCommand::Synthesize(args) => synthesize(args),
         DecisionsCommand::Split(args) => split(args),
@@ -160,7 +125,7 @@ pub(super) fn run(command: DecisionsCommand) -> Result<()> {
 }
 
 /// Writes `set` to `path`, the file holding `role`.
-fn write(path: &Path, role: &str, set: &impl serde::Serialize) -> Result<()> {
+fn write(path: &Path, role: &str, set: &impl dane::ToData) -> Result<()> {
     let file = |action: &str, left: &str, error: std::io::Error| {
         ster::failures::file::write::refusal(action, role, path, left, &error)
     };
@@ -178,24 +143,6 @@ fn write(path: &Path, role: &str, set: &impl serde::Serialize) -> Result<()> {
             error,
         )
     })
-}
-
-fn fetch(args: FetchArgs) -> Result<()> {
-    let options = FetchOptions {
-        dataset: args.dataset,
-        config: args.config,
-        split: args.split,
-        text_field: args.text_field,
-        label_field: args.label_field,
-        question_id: args.question_id,
-        instructions: args.instructions,
-        count: args.count,
-        offset: args.offset,
-    };
-    let (set, report) = decide::fetch(&options)?;
-    write(&args.output, "the labelled decisions", &set)?;
-    super::answer(&json!({"path": args.output.display().to_string(), "report": report}))?;
-    Ok(())
 }
 
 fn import(args: ImportArgs) -> Result<()> {
@@ -246,6 +193,8 @@ fn benchmark(args: BenchmarkArgs) -> Result<()> {
         .as_deref()
         .map(|path| Calibration::load(path).map(|document| (path, document)))
         .transpose()?;
+    // Every steering artifact is read before a weight is mapped too.
+    let inputs = args.steering.read()?;
     let precision = args.precision;
     let device = args.model.device;
     let mut runtime = match args.adapter.as_deref() {
@@ -273,6 +222,7 @@ fn benchmark(args: BenchmarkArgs) -> Result<()> {
         read.temperature = document.temperature;
     }
     runtime.set_chat_template(args.chat_template)?;
+    args.steering.warn_on_provenance(&runtime);
     let options = decide::BenchmarkOptions {
         read,
         calibration: calibration
@@ -283,6 +233,12 @@ fn benchmark(args: BenchmarkArgs) -> Result<()> {
             .as_deref()
             .map(|path| path.to_string_lossy().into_owned()),
         ece_bins: args.ece_bins,
+        steering: Steering::new(
+            &runtime,
+            &inputs.paths(),
+            &inputs.ablated_paths(),
+            &inputs.steering(ster::model::Scope::All),
+        )?,
     };
     let report = decide::benchmark(&runtime, &set, &options)?;
     // The report is printed first, so an output the disk refuses does not

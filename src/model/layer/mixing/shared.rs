@@ -15,9 +15,9 @@
 //! copy holds the same tensor handles; only the low-rank terms and `linear`
 //! are the invocation's own.
 
-use candle_core::{D, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
-use candle_transformers::models::llama::Config;
+use tensory::{D, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
+use transformatory::models::llama::Config;
 
 use crate::lora::Adapters;
 use crate::model::{
@@ -47,7 +47,7 @@ impl SharedBlock {
         architecture: &Architecture,
         owner: usize,
         spec: SharedBlocksSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let norm = NormSpec::of(architecture);
         let hidden = config.hidden_size;
         Ok(Self {
@@ -96,10 +96,10 @@ impl SharedInvocation {
         layer_builder: &VarBuilder<'_>,
         hidden: usize,
         slot: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let spec = block.spec;
         let low_rank =
-            |list: VarBuilder<'_>, input: usize, output: usize| -> candle_core::Result<LowRank> {
+            |list: VarBuilder<'_>, input: usize, output: usize| -> tensory::Result<LowRank> {
                 let entry = list.pp(slot.to_string());
                 Ok(LowRank {
                     down: linear_no_bias(input, spec.rank, entry.pp("0"))?,
@@ -149,7 +149,7 @@ impl SharedInvocation {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let block = &self.block;
         let joined = Tensor::cat(&[hidden, embedded], D::Minus1)?;
         let normed = block.attention_norm.forward(&joined, mode.pass)?;

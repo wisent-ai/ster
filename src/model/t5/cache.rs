@@ -2,9 +2,9 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use candle_core::Tensor;
-use candle_nn::kv_cache::KvCache;
+use wisent_errors::Fallible as Result;
+use tensory::Tensor;
+use neurony::kv_cache::KvCache;
 
 use crate::failures::model::t5::{CACHE_EMPTY, CACHE_UNEVEN, inconsistent};
 

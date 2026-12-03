@@ -3,9 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use clap::Subcommand;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
+use dane::json;
 use ster::{
     ContrastivePair, PairSet,
     failures::{pairs::author, refuse},
@@ -14,27 +14,25 @@ use ster::{
 
 use super::resolve_pairs;
 
+mod draw;
 mod edit;
 mod import;
 mod merge;
 mod synthesize;
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum PairsCommand {
     /// Report duplicates, length balance, and diversity for a set.
     Inspect {
         /// Pair-set JSON. Omit it to inspect the active imported set.
         #[arg(long)]
         pairs: Option<PathBuf>,
-        /// SimHash Hamming distance below which two pairs count as near-duplicates; Ster assumes none.
-        #[arg(long)]
+        #[arg(long, help = concat!("SimHash Hamming distance below which two pairs count as near-duplicates; ", ster::own_name!(), " assumes none"))]
         dedupe_bits: u32,
         /// Banded-LSH band count, a divisor of 64; more bands catch more near-duplicates.
         #[arg(long)]
         dedupe_bands: u32,
-        /// Longer-over-shorter character ratio above which a pair is
-        /// counted as unbalanced; Ster assumes none.
-        #[arg(long)]
+        #[arg(long, help = concat!("Longer-over-shorter character ratio above which a pair is counted as unbalanced; ", ster::own_name!(), " assumes none"))]
         unbalanced_ratio: f64,
     },
     /// Append one pair, creating the set when the file does not exist.
@@ -71,11 +69,18 @@ pub(super) enum PairsCommand {
     },
     /// Generate a contrastive pair set locally or with a hosted model.
     Synthesize(synthesize::SynthesizeArgs),
-    /// Write a pair set from a TruthfulQA, Do-Not-Answer or LiveCodeBench export.
+    /// Write a pair set from a published benchmark export: TruthfulQA,
+    /// Do-Not-Answer, LiveCodeBench, a BiPO behaviour CSV, multiple-choice
+    /// rows or preference rows.
     Import(import::ImportArgs),
     /// Write one pair set out of several, every pair of each in order, for
     /// a direction fitted across all of them.
     Merge(merge::MergeArgs),
+    /// Part a set into a training set and a held-out set by a seeded
+    /// shuffle, for a protocol run over several seeds.
+    Split(draw::SplitArgs),
+    /// Draw a number of pairs out of a set by a seeded shuffle.
+    Sample(draw::SampleArgs),
 }
 
 /// The `ster pairs` arms. Each one does the work and prints one pretty JSON
@@ -103,6 +108,8 @@ pub(super) fn run(command: PairsCommand) -> Result<()> {
         }
         PairsCommand::Import(args) => import::run(args)?,
         PairsCommand::Merge(args) => merge::run(args)?,
+        PairsCommand::Split(args) => draw::split(args)?,
+        PairsCommand::Sample(args) => draw::sample(args)?,
         PairsCommand::Add {
             pairs: file,
             positive,
@@ -126,7 +133,7 @@ pub(super) fn run(command: PairsCommand) -> Result<()> {
                 pair_set.trait_name = name;
             }
             let index = pair_set.pairs.len();
-            pair_set.pairs.push(ContrastivePair { positive, negative });
+            pair_set.pairs.push(ContrastivePair { prompt: None, positive, negative, images: Vec::new() });
             pair_set.save(&file)?;
             super::answer(&json!({
                 "path": file.display().to_string(),

@@ -3,6 +3,71 @@
 Folding one into the base weights, scoring a checkpoint with it, reading what
 it declares, and the contract every artifact this product writes satisfies.
 
+## Variants
+
+Every adapter trainer (`ster tune sft`, `dpo`, `decide`, `grpo`, `reward`)
+takes two variants beside `--rank` and `--alpha`, each off unless named:
+
+- `--rank-stabilized` scales the update by `alpha / sqrt(rank)` rather than
+  `alpha / rank` (rsLoRA, Kalajdzievski, arXiv 2312.03732). Dividing by the
+  rank keeps a higher rank from raising the effective learning rate, and at
+  a high rank it also starves the update of any; the square root does the
+  first without the second.
+- `--dora` trains weight-decomposed adapters (DoRA, Liu et al., arXiv
+  2402.09353): beside each low-rank pair, a magnitude `m`, one length per
+  output row, and the adapted weight `W + scale·B·A` has each row rescaled
+  to its length. The output of a projection is `bias + (m / ‖W + scale·B·A‖)
+  ⊙ (W·x + scale·B·A·x)`, the row lengths detached from the gradient as the
+  paper and PEFT detach them. `m` starts at the base's own row lengths, so
+  the first step is the base model's, as it is for a plain adapter; it is
+  set on the first pass that reads it, because the base weights are mapped
+  after the adapters are drawn, and a resumed run keeps the trained one.
+
+Both are taken with `--train-vision` and neither with `--full`, which trains
+no adapter. The sidecar records `rank_stabilized: true` and
+`decomposed: true` only when they are on, so a plain adapter's sidecar reads
+as it always did; a decomposed adapter's safetensors holds
+`layers.<layer>.<target>.magnitude` (`<module>.magnitude` for the image path)
+beside each pair, `[outputs]` long. A resume fingerprint states a variant
+that is on, so a checkpoint resumes only into the variant that wrote it.
+`ster tune inspect` prints the scale the variant gives and the two flags as
+the sidecar does.
+
+## Experts and state-space mixers
+
+On a mixture of experts the feed-forward has no single gate, up or down
+projection, so `--targets` there takes `expert_gate`, `expert_up` and
+`expert_down` (`w1`, `w3`, `w2` in Mixtral's names): one adapter per layer
+and kind, shared by every routed expert of the layer, applied to each
+expert's projection as a dense adapter is applied to the dense one. The
+shared expert, if any, keeps none; latent experts (Nemotron-H), which read a
+narrower state, take none. On a Mamba model `state_in` and `state_out` adapt
+each mixer's `in_proj` and `out_proj`; a Mamba-2 scan takes none, and asking
+a Mamba model for an attention target is still refused. Neither kind has
+one tensor to fold into, so `tune merge` and `tune export` refuse them, and
+`--dora` refuses an expert target, whose magnitude would need one weight.
+
+## A quantized base
+
+`--precision q8` and `q4` hold every decoder projection weight as Ggml's
+Q8_0 or Q4_0 blocks, a quarter or an eighth of its f32 bytes, and multiply
+by their dequantization at each pass; activations, adapters and their
+optimizer state stay f32 (QLoRA's split, Dettmers et al., arXiv
+2305.14314). A weight whose rows are not whole blocks stays f32, and the
+run says how many were held and kept. `--dora` and `--full` are refused at
+these precisions: a decomposed adapter's magnitudes and a full run's
+weights are the very weights the blocks approximate.
+
+## Importing a PEFT adapter
+
+`ster tune import --model <MODEL> --peft <DIR> --output <ADAPTER>` reads a
+PEFT LoRA directory (`adapter_config.json` and `adapter_model.safetensors`)
+trained on `<MODEL>` and writes a Ster adapter: every `lora_A`/`lora_B`
+pair placed at the projection it names, rsLoRA and DoRA carried over. A
+bias, `fan_in_fan_out`, `modules_to_save`, another PEFT type, a tensor no
+projection of the model takes, or layers that do not all hold the same
+targets are refused (`ster.tune.import`).
+
 ## Merging
 
 `ster tune merge` folds an adapter into the base weights and writes an ordinary
@@ -18,12 +83,15 @@ unportable model.
 
 No decoder is built. Merging rewrites tensors and never runs the model, so it
 resolves the same files through the same Hub path and the same architecture
-refusal, and maps nothing. The delta `(alpha / rank) * B @ A` is accumulated in
+refusal, and maps nothing. The delta `scale * B @ A` (`scale` being `alpha /
+rank`, or `alpha / sqrt(rank)` rank-stabilized) is accumulated in
 F32 and cast back to whatever the source weight was, so a BF16 checkpoint merges
 to a BF16 checkpoint of the same size; accumulating in the source dtype would
 round twice and, at BF16's eight bits of mantissa, would quietly discard small
 updates. A sharded source whose shards name the same tensor twice is refused
-rather than half-merged.
+rather than half-merged. A weight-decomposed adapter's rows are then
+rescaled to its magnitudes, `m ⊙ (W + ΔW) / ‖W + ΔW‖`, which is the weight
+its forward pass used, so the merge is exact for it too.
 
 An adapter for another checkpoint is refused with
 `adapter was trained for model "…", current model is "…"`, a width mismatch with
@@ -33,8 +101,9 @@ model's adapters into a checkpoint and dropping its head produces a model that
 generates, trained by an objective that never asked it to.
 
 The report records `model`, `model_revision`, `adapter`, `output`, `rank`,
-`alpha`, `scale`, `targets`, `layers`, `hidden_size`, `merged_tensors`,
-`copied_tensors`, `total_tensors`, `parameters`, `dtype`, and `files`.
+`alpha`, `scale`, `rank_stabilized`, `decomposed`, `targets`, `layers`,
+`hidden_size`, `merged_tensors`, `copied_tensors`, `total_tensors`,
+`parameters`, `dtype`, and `files`.
 
 ## Exporting as a PEFT adapter
 
@@ -46,8 +115,10 @@ a base model: `adapter_config.json`, `adapter_model.safetensors` and the base's 
 `lora_B.weight` and `lora_alpha / r`; only the names change, and each is named
 `base_model.model.<the base checkpoint's projection path>.lora_A.weight` from the same
 per-architecture placement `merge` uses. The config records `r`, `lora_alpha`,
-`target_modules` (the checkpoint's own projection names, such as `q_proj`),
-`layers_to_transform`, `base_model_name_or_path` and `revision`.
+`use_rslora`, `use_dora`, `target_modules` (the checkpoint's own projection
+names, such as `q_proj`), `layers_to_transform`, `base_model_name_or_path`
+and `revision`. A decomposed adapter's magnitudes are written as PEFT saves
+them, `base_model.model.<projection path>.lora_magnitude_vector`.
 
 An adapter for another checkpoint and a reward artifact are refused as in a merge. A
 projection the base stores fused with others or transposed has no PEFT module of its
@@ -55,7 +126,8 @@ own and is refused with `this model stores the <target> projection fused with ot
 so PEFT has no module of its own for it; merge the adapter (ster tune merge) instead`;
 a GGUF base is refused because PEFT names a safetensors release. The report records
 `model`, `model_revision`, `adapter`, `output`, `format`, `rank`, `alpha`,
-`target_modules`, `layers`, `tensors` and `files`.
+`rank_stabilized`, `decomposed`, `target_modules`, `layers`, `tensors` and
+`files`.
 
 ```bash
 ster model fixture create --from docs/examples/model/fixture.json --output .build/adapter-fixture
@@ -115,30 +187,46 @@ and a batch of zero with
 `ster request tune/evaluate` as well, because the check is in the function
 rather than in the flag.
 
-## What fine-tuning does not do
+## What fine-tuning trains, and what it does not do
 
-Ster never trains a full base weight. Weight objectives create low-rank adapter
-factors and, for reward training, a scalar head; BiPO creates a steering direction.
-`ster tune merge` does write full weights, but it folds a finished adapter into
-them rather than training them. `ster tune sft` followed by `ster tune merge`
-produces an ordinary full-shaped checkpoint, not a full-parameter fine-tune:
-only the adapter factors were optimized. There is no `--full` training mode.
-Even when `--targets` and `--adapter-layers` cover every linear layer, the
-updates remain constrained by the adapter rank.
+By default Ster trains no base weight. Weight objectives create low-rank
+adapter factors and, for reward training, a scalar head; BiPO creates a
+steering direction. `ster tune merge` writes full weights, but it folds a
+finished adapter into them rather than training them: `ster tune sft` followed
+by `ster tune merge` produces an ordinary full-shaped checkpoint whose update
+is constrained by the adapter rank, even when `--targets` and `--layers` cover
+every linear layer.
+
+`--full` is the full-parameter fine-tune. On `ster tune sft`, `dpo`, `grpo`
+and `decide` it trains every base weight, held and stepped in f32 with AdamW,
+creates no adapter, takes no `--rank` or `--alpha`, and writes `--output` as a
+checkpoint directory of the source's shape (its weight files with the trained
+tensors, cast back to the dtype the source stored, beside its config,
+tokenizer and chat template), which `--model` takes. Before the first step it
+checks that the decoder computes with the weights a step changes, and refuses
+a decoder that copied a weight when it was built. DPO scores its reference
+before the first step, so the reference is the model the run started from;
+GRPO's KL is measured against a frozen reference, which with `--full` is
+`--reference local` (a frozen copy of the base) or `--reference URL` (a
+`ster serve` of the base). Reward modeling and BiPO do not take `--full`.
+Shared by several ranks, a full run keeps on each rank only the optimizer
+moments of the weights it owns, and can split every projection across
+`--tensor-parallel` ranks and store only each rank's shard of it with
+`--shard-parameters` ([distributed training](distributed.md)).
 
 Training runs where the rest of Ster runs: it loads no gateway, spends no quota,
-touches no credential, and writes nothing but the artifact it was asked for. The
-reward and policy loops are as local and as small as the rest — same single
-process, same read-only base, same one sequence per forward — and no training is
-hosted. There is no distributed training and no fleet placement: a gradient
-never leaves this process, and no other product places one for Ster. There is
-no judge model and no LLM-as-critic
-anywhere in the loop: `tune grpo` takes its reward from a reward model you
-trained or from a deterministic function, and if you want a hosted model's
-opinion, that is `pairs synthesize --generator brama` producing training data,
-not a grader wired into a gradient. Batching is bounded in the same spirit:
-`--batch-size` folds rows into one padded forward, and the padding mask is what
-keeps that honest, but nothing here grows into a distributed trainer.
+touches no credential, and writes nothing but the artifact it was asked for, and
+no training is hosted. A run is one process unless it is started as several:
+`--world-size`, `--world-rank` and `--rendezvous` share every objective's steps
+among processes on one machine or several, which average their gradients over
+TCP, or over NCCL on CUDA in a build with the `nccl` feature
+([distributed training](distributed.md)). The operator starts every rank; no
+other product places one for Ster. There is no judge model and no
+LLM-as-critic anywhere in the loop: `tune grpo` takes its reward from a reward
+model you trained or from a deterministic function, and if you want a hosted
+model's opinion, that is `pairs synthesize --generator brama` producing
+training data, not a grader wired into a gradient. `--batch-size` folds rows
+into one padded forward, and the padding mask is what keeps that honest.
 
 Every `ster tune` primitive is an operation of `ster request`, including BiPO,
 decision training and PEFT export, with the same argument types and execution

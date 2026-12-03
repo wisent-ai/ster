@@ -1,4 +1,4 @@
-//! How reading a checkpoint's tokenizer fails (src/runtime/vocabulary.rs):
+//! How reading a checkpoint's tokenizer fails (src/runtime/vocabulary/mod.rs):
 //! Transformers' tokenizer.json, PLaMo's tokenizer.jsonl, the tiktoken
 //! vocabularies of GLM-4 and Kimi, and the tokenizer_config.json beside them.
 
@@ -18,11 +18,11 @@ pub use rows::{
 /// docs/guide/errors/model-load.md, beside loading with adapters.
 const LOAD_DOCS: &str = page!("model-load");
 
-const RESTORE: &str = "fetch the checkpoint's tokenizer files again from where it was published; Ster reads them as their publisher wrote them";
+const RESTORE: &str = concat!("fetch the checkpoint's tokenizer files again from where it was published; ", crate::own_name!(), " reads them as their publisher wrote them");
 
 /// The refusal of reading `path`, the checkpoint's `role` (`tokenizer`,
 /// `tokenizer config`, `vocabulary`), when the system answered `error`.
-pub fn read_refusal(role: &str, path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub fn read_refusal(role: &str, path: &Path, error: &std::io::Error) -> wisent_errors::Fault {
     let cause = match error.kind() {
         std::io::ErrorKind::PermissionDenied => &FILE_DENIED,
         std::io::ErrorKind::InvalidData => &VOCABULARY_NOT_TEXT,
@@ -49,10 +49,10 @@ pub fn json_refusal(
     not_json: &'static Cause,
     role: &str,
     path: &Path,
-    error: &serde_json::Error,
-) -> anyhow::Error {
+    error: &dane::Error,
+) -> wisent_errors::Fault {
     let cause = match error.classify() {
-        serde_json::error::Category::Eof => &JSON_TRUNCATED,
+        dane::error::Category::Eof => &JSON_TRUNCATED,
         _ => not_json,
     };
     refuse(
@@ -86,7 +86,7 @@ pub static FILE_UNREADABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading {role} {path}",
-    cause: "the file cannot be read although this account may read it: it was removed or replaced after the checkpoint directory was listed, or the disk failed while Ster read it",
+    cause: concat!("the file cannot be read although this account may read it: it was removed or replaced after the checkpoint directory was listed, or the disk failed while ", crate::own_name!(), " read it"),
     observed: "path: {path} ({state}); error kind {kind}; the system answered: {error}",
     remedy: "see what is at {path} with `ls -ln`, fetch the checkpoint's tokenizer files again, and run the command again",
     test: "tests/models/families/tokenizer.sh::a_tokenizer_file_removed_while_it_is_read_is_refused",
@@ -98,7 +98,7 @@ pub static VOCABULARY_NOT_TEXT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading {role} {path}",
-    cause: "the file cannot be read as text: it holds bytes that are not UTF-8, and every vocabulary and tokenizer file Ster reads is UTF-8 text",
+    cause: concat!("the file cannot be read as text: it holds bytes that are not UTF-8, and every vocabulary and tokenizer file ", crate::own_name!(), " reads is UTF-8 text"),
     observed: "path: {path} ({state}); the system answered: {error}",
     remedy: RESTORE,
     test: "tests/models/families/tokenizer.sh::a_vocabulary_that_is_not_text_is_refused",
@@ -170,7 +170,7 @@ pub static CLASS_UNNAMED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing how to read vocabulary {path}",
-    cause: "its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so Ster cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer)",
+    cause: concat!("its tokenizer config names no auto_map.AutoTokenizer or tokenizer_class string, so ", crate::own_name!(), " cannot tell GLM-4's (ChatGLM4Tokenizer) from Kimi's (TikTokenTokenizer)"),
     observed: "tokenizer config: {config}; auto_map.AutoTokenizer: {auto_map}; tokenizer_class: {class}",
     remedy: "keep the checkpoint's tokenizer_config.json beside it, or use a checkpoint that publishes tokenizer.json",
     test: "tests/models/families/tokenizer.sh::a_tiktoken_vocabulary_without_its_class_is_refused",
@@ -182,7 +182,7 @@ pub static CLASS_UNSUPPORTED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing how to read vocabulary {path}",
-    cause: "it is a tiktoken or SentencePiece vocabulary for {class}, and Ster reads one only as GLM-4's (ChatGLM4Tokenizer) or Kimi's (TikTokenTokenizer)",
+    cause: concat!("it is a tiktoken or SentencePiece vocabulary for {class}, and ", crate::own_name!(), " reads one only as GLM-4's (ChatGLM4Tokenizer) or Kimi's (TikTokenTokenizer)"),
     observed: "tokenizer class: {class}; tokenizer config: {config}",
     remedy: "use a checkpoint that publishes tokenizer.json",
     test: "tests/models/families/tokenizer.sh::a_vocabulary_of_another_class_is_refused",
@@ -230,8 +230,8 @@ pub static SPECIAL_OUTSIDE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "adding the special tokens of {path}",
-    cause: "the tokenizer config numbers a special token {id}, outside the {count} ids after the vocabulary's {base} ranks; Ster adds them in order",
-    observed: "added_tokens_decoder: {id}; the ids Ster adds: {base} to {end} exclusive",
+    cause: concat!("the tokenizer config numbers a special token {id}, outside the {count} ids after the vocabulary's {base} ranks; ", crate::own_name!(), " adds them in order"),
+    observed: concat!("added_tokens_decoder: {id}; the ids ", crate::own_name!(), " adds: {base} to {end} exclusive"),
     remedy: RESTORE,
     test: "tests/models/families/tokenizer.sh::a_special_token_past_the_reserved_ids_is_refused",
 };
@@ -242,9 +242,9 @@ pub static MODEL_UNBUILT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "building the {model} of vocabulary {path}",
-    cause: "the tokenizers library refused the {model} Ster built from the vocabulary's {rows} rows: Ster builds it only from tokens the vocabulary holds, so the library this build carries reads that model otherwise than Ster expects",
+    cause: concat!("the tokenizers library refused the {model} ", crate::own_name!(), " built from the vocabulary's {rows} rows: ", crate::own_name!(), " builds it only from tokens the vocabulary holds, so the library this build carries reads that model otherwise than ", crate::own_name!(), " expects"),
     observed: "path: {path}; rows: {rows}; {built}; the library answered: {error}",
-    remedy: "report it at https://github.com/wisent-ai/ster/issues with the checkpoint and `ster --version`: this is a defect of Ster, not of the vocabulary",
+    remedy: concat!("report it at https://github.com/", crate::own_owner_repository!(), "/issues with the checkpoint and `", crate::own_program!(), " --version`: this is a defect of ", crate::own_name!(), ", not of the vocabulary"),
     test: "tests/models/families/tokenizer.sh::a_vocabulary_the_library_does_not_build_is_refused",
 };
 

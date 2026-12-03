@@ -7,6 +7,7 @@ use wisent_errors::{Cause, Code, Operation};
 
 use super::file::FILE;
 use super::model::weights::LOAD;
+use super::runtime::{generate::VECTORS, steer::STEER};
 
 pub mod calibration;
 #[path = "remote/fetch.rs"]
@@ -114,12 +115,12 @@ pub static EXAMPLES: Operation = Operation {
     ],
 };
 
-/// Answering every question of one request.
+/// Answering every question of one request, steered when artifacts are named.
 pub static DECIDE: Operation = Operation {
     id: "ster.decide",
-    entries: &["ster decide", "ster request decide"],
-    uses: &[&REQUEST, &CALIBRATION, &LOAD, &FILE],
-    summary: "answer every typed question of a decision request with the probability the model puts on each option",
+    entries: &[concat!(crate::own_program!(), " decide"), concat!(crate::own_program!(), " request decide")],
+    uses: &[&REQUEST, &CALIBRATION, &VECTORS, &LOAD, &STEER, &FILE],
+    summary: "answer every typed question of a decision request with the probability the model puts on each option, with steering artifacts added to the residual stream when named",
     docs: DOCS,
     warnings: &[],
     causes: &[&QUESTION_TOO_LONG, &LETTER_OUTSIDE],
@@ -128,7 +129,7 @@ pub static DECIDE: Operation = Operation {
 /// Fitting a temperature on labelled examples.
 pub static CALIBRATE: Operation = Operation {
     id: "ster.decide.calibrate",
-    entries: &["ster calibrate", "ster request calibrate"],
+    entries: &[concat!(crate::own_program!(), " calibrate"), concat!(crate::own_program!(), " request calibrate")],
     uses: &[&EXAMPLES, &CALIBRATION, &LOAD, &DECIDE],
     summary: "fit the temperature that makes a model's decision probabilities match labelled examples, and write it as a calibration",
     docs: CALIBRATION_DOCS,

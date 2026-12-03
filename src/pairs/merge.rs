@@ -6,21 +6,21 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::artifact::{ContrastivePair, PairSet};
 use crate::failures::{pairs::author, refuse};
 
 /// How many pairs each source gave.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct MergedSource {
     pub path: String,
     pub trait_name: String,
     pub pairs: usize,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct MergeReport {
     pub trait_name: String,
     pub pair_count: usize,

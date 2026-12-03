@@ -4,18 +4,22 @@
 # command, its exit status and its output are written to, and the checkpoint
 # the decisions are read from.
 #
-# The checkpoint is the four-layer Llama `ster model fixture create` writes
+# The checkpoint is the four-layer Llama `<program> model fixture create` writes
 # from docs/examples/model/fixture.json, with the answer letters A, B and C
 # added to its vocabulary (and its vocab_size raised to match), so a choice
 # of up to three options can be read from it. It is written under the run's
 # directory as $MODEL; `ok.json` there is a request it answers.
 #
-# A test names its area and sources this file:
+# A test names its area and sources this file, from any depth below
+# tests/decide/:
 #   AREA=request . "$(dirname "$0")/harness.sh"
-# STER selects the binary, default .build/kompilator/debug/ster.
+# BINARY selects the binary, default .build/kompilator/debug/<program>.
 set -eu
-cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+# The checkout the sourcing script lives in: tests/decide/remote/ is one
+# folder deeper than tests/decide/.
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/decide/$AREA-$RUN"
@@ -24,6 +28,8 @@ ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -31,7 +37,7 @@ fail() {
   echo "FAIL: $*" | tee -a "$REPORT" >&2
   exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
 }
-# run EXPECTED ARGS...: ster ARGS with standard input from $INPUT (default
+# run EXPECTED ARGS...: <program> ARGS with standard input from $INPUT (default
 # /dev/null), its output in $out and $err, its status required to be EXPECTED.
 run() {
   expected=$1
@@ -42,8 +48,8 @@ run() {
   set -e
   # grep exits 1 when every line was a wait line; any other failure stops the run.
   err=$(grep -v '^czekam\|^koniec czekania\|^blad czekania' "$ROOT/stderr" || [ $? -eq 1 ])  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in

@@ -1,7 +1,7 @@
 //! A block's feed-forward kind, norm, rotary scaling, query and key norm and
 //! activation.
 
-use candle_core::Tensor;
+use tensory::Tensor;
 
 /// Whether the feed-forward gates its up projection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,9 +116,9 @@ pub enum Activation {
 }
 
 impl Activation {
-    pub(crate) fn apply(self, input: &Tensor) -> candle_core::Result<Tensor> {
+    pub(crate) fn apply(self, input: &Tensor) -> tensory::Result<Tensor> {
         match self {
-            Self::Silu => candle_nn::ops::silu(input),
+            Self::Silu => neurony::ops::silu(input),
             Self::GeluTanh => input.gelu(),
             Self::Gelu => input.gelu_erf(),
             Self::Relu2 => input.relu()?.sqr(),
@@ -138,7 +138,7 @@ impl Activation {
 
     /// A gated feed-forward's product: the activated gate times the up
     /// projection, which only SiTU transforms first.
-    pub(crate) fn gated(self, gate: &Tensor, up: &Tensor) -> candle_core::Result<Tensor> {
+    pub(crate) fn gated(self, gate: &Tensor, up: &Tensor) -> tensory::Result<Tensor> {
         let up = match self {
             Self::Situ {
                 linear_beta: Some(linear_beta),

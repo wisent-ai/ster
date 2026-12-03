@@ -4,10 +4,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use wisent_errors::{Operation, catalogue_problems};
 
 use super::{catalogue, operations};
+use crate::names::PROGRAM;
 
 /// The commands no functionality names as an entry: `ster <command>` is no
 /// entry's first words.
@@ -16,7 +17,7 @@ fn uncatalogued<'a>(operations: &[&Operation], commands: &'a [String]) -> Vec<&'
         .iter()
         .map(String::as_str)
         .filter(|name| {
-            let entry = format!("ster {name}");
+            let entry = format!("{PROGRAM} {name}");
             !operations.iter().any(|operation| {
                 operation
                     .entries
@@ -68,7 +69,7 @@ fn missing_tests(operations: &[&Operation], repository: &Path) -> Vec<(String, S
 }
 
 /// One baseline file: a JSON list of strings.
-fn baseline(path: Option<&Path>, what: &str) -> anyhow::Result<BTreeSet<String>> {
+fn baseline(path: Option<&Path>, what: &str) -> wisent_errors::Fallible<BTreeSet<String>> {
     let Some(path) = path else {
         return Ok(BTreeSet::new());
     };
@@ -76,7 +77,7 @@ fn baseline(path: Option<&Path>, what: &str) -> anyhow::Result<BTreeSet<String>>
     let text = std::fs::read_to_string(path).map_err(|error| {
         super::file::read::refusal_or(&catalogue::BASELINE_MISSING, &role, path, &error)
     })?;
-    serde_json::from_str(&text)
+    dane::from_str(&text)
         .map_err(|error| super::file::json::refusal(&role, catalogue::BASELINE_FORM, path, &error))
 }
 
@@ -91,7 +92,7 @@ pub fn check(
     uncatalogued_baseline: Option<&Path>,
     untested_baseline: Option<&Path>,
     commands: &[String],
-) -> anyhow::Result<Value> {
+) -> wisent_errors::Fallible<Value> {
     let allowed_commands = baseline(uncatalogued_baseline, "uncatalogued-command")?;
     let allowed_tests = baseline(untested_baseline, "untested-cause")?;
     let operations = operations();
@@ -122,14 +123,14 @@ pub fn check(
     for command in &uncatalogued {
         if !allowed_commands.contains(*command) {
             findings.push(format!(
-                "ster {command}: no functionality names it as an entry, so its failures are declared nowhere; declare them in src/failures"
+                "{PROGRAM} {command}: no functionality names it as an entry, so its failures are declared nowhere; declare them in src/failures"
             ));
         }
     }
     for command in &allowed_commands {
         if !uncatalogued.contains(&command.as_str()) {
             findings.push(format!(
-                "the uncatalogued baseline still allows ster {command}, but a functionality names it now; remove it from the baseline"
+                "the uncatalogued baseline still allows {PROGRAM} {command}, but a functionality names it now; remove it from the baseline"
             ));
         }
     }

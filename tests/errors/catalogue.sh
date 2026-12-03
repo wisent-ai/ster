@@ -1,5 +1,5 @@
 #!/bin/sh
-# Real test of `ster errors`, the failure catalogue every functionality
+# Real test of `<program> errors`, the failure catalogue every functionality
 # declares in src/failures, through the built binary and its request.
 #
 #   * errors list answers every functionality, and every cause names its
@@ -11,13 +11,14 @@
 #     through the functionalities it uses;
 #   * errors check --repository . with tests/errors/uncatalogued.json and
 #     tests/errors/untested.json passes on this checkout;
-#   * the causes of ster.errors, each by the name its declaration gives as its
-#     test, and the same catalogue through `ster request errors/list|show`.
+#   * the causes of <program>.errors, each by the name its declaration gives as its
+#     test, and the same catalogue through `<program> request errors/list|show`.
 #
-# Usage: tests/errors/catalogue.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/errors/catalogue.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/errors/$RUN"
@@ -25,6 +26,8 @@ REPORT="$ROOT/report.txt"
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 BASELINES="--repository . --uncatalogued tests/errors/uncatalogued.json --untested tests/errors/untested.json"
@@ -41,8 +44,8 @@ run() {
   status=$?
   set -e
   err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in
@@ -54,33 +57,33 @@ passed() { echo "ok: $1" >>"$REPORT"; }
 
 run 0 errors list
 LIST=$out
-# Every cause, Ster's own and those of the functionalities it uses from
+# Every cause, the product's own and those of the functionalities it uses from
 # another package (wisent-errors' telemetry), names its code, exit status and
-# test; Ster's own are documented on Ster's pages.
-printf '%s' "$LIST" | jq -e '
+# test; the product's own are documented on the product's pages.
+printf '%s' "$LIST" | jq -e --arg pages "https://github.com/$OWN_OWNER_REPOSITORY/blob/main/docs/guide/errors/" '
   (.functionalities | length > 0)
   and all(.functionalities[]; all(.causes[]; .code != null and (.exit | type == "number") and (.test | contains("::"))))
-  and all(.functionalities[] | select(.operation | startswith("ster."));
-    all(.causes[]; .doc | startswith("https://github.com/wisent-ai/ster/blob/main/docs/guide/errors/")))' >/dev/null \
+  and all(.functionalities[] | select(.operation | startswith("'"${OWN_ID}"'."));
+    all(.causes[]; .doc | startswith($pages)))' >/dev/null \
   || fail "errors list does not answer every cause with its code, exit, test and doc: $LIST"
 passed "errors list answers every functionality with its causes"
 
-PAGES=$(printf '%s' "$LIST" | jq -r '.functionalities[] | select(.operation | startswith("ster.")) | .docs' | sort -u \
-  | sed 's|^https://github.com/wisent-ai/ster/blob/main/||')
+PAGES=$(printf '%s' "$LIST" | jq -r '.functionalities[] | select(.operation | startswith("'"${OWN_ID}"'.")) | .docs' | sort -u \
+  | sed "s|^https://github.com/$OWN_OWNER_REPOSITORY/blob/main/||")
 for page in $PAGES; do
   [ -f "$page" ] || fail "a functionality is listed on $page, which this checkout does not hold"
   "$BIN" errors list --markdown --page "$page" >"$ROOT/markdown.md"
-  sed -n '/^<!-- generated: ster errors list --markdown -->$/,$p' "$page" | sed 1d >"$ROOT/page.md"
+  sed -n '/^<!-- generated: '"${OWN_ID}"' errors list --markdown -->$/,$p' "$page" | sed 1d >"$ROOT/page.md"
   diff -u "$ROOT/page.md" "$ROOT/markdown.md" >>"$REPORT" \
-    || fail "$page differs from ster errors list --markdown --page $page; regenerate its section below the marker"
+    || fail "$page differs from ${OWN_ID} errors list --markdown --page $page; regenerate its section below the marker"
   passed "$page publishes exactly its functionalities' catalogue"
 done
 
-run 0 errors show ster.workspace.import
+run 0 errors show ${OWN_ID}.workspace.import
 printf '%s' "$out" | jq -e '
-  ([.met[] | select(.declared_by == "ster.workspace.import")] | length > 0)
-  and ([.met[] | select(.declared_by == "ster.pairs.file")] | length > 0)
-  and ([.met[] | select(.declared_by == "ster.workspace.store")] | length > 0)' >/dev/null \
+  ([.met[] | select(.declared_by == "'"${OWN_ID}"'.workspace.import")] | length > 0)
+  and ([.met[] | select(.declared_by == "'"${OWN_ID}"'.pairs.file")] | length > 0)
+  and ([.met[] | select(.declared_by == "'"${OWN_ID}"'.workspace.store")] | length > 0)' >/dev/null \
   || fail "errors show does not list the causes the import meets through what it uses: $out"
 passed "errors show lists a functionality's own causes and those it meets"
 
@@ -88,10 +91,10 @@ run 0 errors check $BASELINES
 passed "errors check passes on this checkout"
 
 show_refuses_an_undeclared_functionality() {
-  run 2 errors show ster.nothing
-  said "showing the failure catalogue of ster.nothing: no functionality of this ster declares a catalogue under ster.nothing; observed: declared functionalities: ster.errors, "
-  said ", ster.workspace.store, "
-  said "fix: name one of the declared functionalities; \`ster errors list\` prints them"
+  run 2 errors show ${OWN_ID}.nothing
+  said "showing the failure catalogue of ${OWN_ID}.nothing: no functionality of this $OWN_PROGRAM declares a catalogue under ${OWN_ID}.nothing; observed: declared functionalities: ${OWN_ID}.errors, "
+  said ", ${OWN_ID}.workspace.store, "
+  said "fix: name one of the declared functionalities; \`$OWN_PROGRAM errors list\` prints them"
   passed show_refuses_an_undeclared_functionality
 }
 
@@ -119,7 +122,7 @@ check_finds_a_baseline_entry_no_longer_needed() {
   jq '. + ["workspace import"]' tests/errors/uncatalogued.json >"$ROOT/stale.json"
   run 1 errors check --repository . --uncatalogued "$ROOT/stale.json" --untested tests/errors/untested.json
   said "checking the failure catalogue: 1 finding(s)"
-  printf '%s' "$out" | jq -e '.findings == ["the uncatalogued baseline still allows ster workspace import, but a functionality names it now; remove it from the baseline"]' >/dev/null \
+  printf '%s' "$out" | jq -e --arg program "$OWN_PROGRAM" '.findings == ["the uncatalogued baseline still allows \($program) workspace import, but a functionality names it now; remove it from the baseline"]' >/dev/null \
     || fail "errors check does not name the stale baseline entry: $out"
   passed check_finds_a_baseline_entry_no_longer_needed
 }
@@ -131,7 +134,7 @@ the_request_answers_the_same_catalogue() {
   STDIN=
   [ "$(printf '%s' "$out" | jq -cS '.json.functionalities')" = "$(printf '%s' "$LIST" | jq -cS '.functionalities')" ] \
     || fail "request errors/list answers another catalogue than errors list"
-  printf '{"id": "ster.nothing"}' >"$ROOT/unknown.json"
+  printf '{"id": "'"${OWN_ID}"'.nothing"}' >"$ROOT/unknown.json"
   STDIN="$ROOT/unknown.json"
   run 1 request errors/show
   STDIN=

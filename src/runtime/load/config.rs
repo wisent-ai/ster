@@ -5,8 +5,8 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
-use serde_json::{Map, Value};
+use wisent_errors::Fallible as Result;
+use dane::{Map, Value};
 
 use crate::failures::model::{config_malformed, config_not_object, config_unreadable};
 
@@ -17,7 +17,7 @@ use super::mistral::{self, Layout};
 /// weights sit below.
 pub(super) fn read(path: &Path, layout: Layout) -> Result<(Value, &'static str)> {
     let bytes = fs::read(path).map_err(|error| config_unreadable(path, &error))?;
-    let outer: Value = serde_json::from_slice(&finite_literals(&bytes))
+    let outer: Value = dane::from_slice(&finite_literals(&bytes))
         .map_err(|error| config_malformed(path, &error))?;
     if !outer.is_object() {
         return Err(config_not_object(path, &outer));

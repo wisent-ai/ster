@@ -77,7 +77,7 @@ row_cause!(OPTIONS_FEW, "row-options-few",
     "give line {line} at least two options, the right one among them",
     "a_row_with_one_option_is_refused");
 row_cause!(OPTIONS_MANY, "row-options-many",
-    "line {line} has {count} options, and Ster labels at most {max}, one letter each",
+    concat!("line {line} has {count} options, and ", crate::own_name!(), " labels at most {max}, one letter each"),
     "the options: {options}",
     "keep at most {max} options on line {line}, the right one among them",
     "a_row_with_too_many_options_is_refused");
