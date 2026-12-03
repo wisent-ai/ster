@@ -11,7 +11,7 @@ status it exits with is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/file.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -184,18 +184,18 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** path: {path}; directory {directory} ({directory_state}); {left}; the system answered: {error}
 - **Fix:** name a path on a file system mounted for writing (`mount` lists which are read-only)
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/pairs/imports/file.sh::a_set_on_a_read_only_file_system_is_refused`
+- **Test:** `tests/pairs/imports/mounts.sh::a_set_on_a_read_only_file_system_is_refused`
 
 <a id="ster-file-file-disk-full"></a>
 
 ### `ster.file.file-disk-full`
 
 - **What failed:** {action} {role} {path}
-- **Cause:** the disk holding {directory} has no room left for {path}, or the file passes the largest size it allows
+- **Cause:** the disk holding {directory} has no room left for {path}, or {path} passes the largest size the file system or this process's file-size limit lets a file reach
 - **Observed state shown:** path: {path} ({state}); directory {directory}; {left}; the system answered: {error}
-- **Fix:** free space on the disk holding {directory} (`df -h {directory}` shows it), then run the command again
+- **Fix:** free space on the disk holding {directory} (`df -h {directory}` shows it), or raise this process's file-size limit (`ulimit -f` shows it), then run the command again
 - **Code:** `infra_down`, exit 69; retrying unchanged can help
-- **Test:** `tests/pairs/imports/file.sh::a_set_on_a_full_disk_is_refused`
+- **Test:** `tests/pairs/imports/file.sh::a_set_larger_than_a_file_may_grow_is_refused`
 
 <a id="ster-file-file-path-through-file"></a>
 

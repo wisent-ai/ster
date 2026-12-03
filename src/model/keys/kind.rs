@@ -1,7 +1,7 @@
 //! The types a config key is read as, each with the name a refusal of a
 //! key stated with another type gives it.
 
-use serde_json::{Map, Value};
+use dane::{Map, Value};
 
 /// A type a config key is read as, and how a refusal names it.
 pub(crate) trait Kind<'a>: Sized {

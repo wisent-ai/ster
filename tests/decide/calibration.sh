@@ -1,15 +1,15 @@
 #!/bin/sh
 # Real test of how reading and writing a calibration fails
-# (`ster.decide.calibration`, `ster.decide.calibrate`) through the built
+# (`<program>.decide.calibration`, `<program>.decide.calibrate`) through the built
 # binary, on the lettered fixture tests/decide/harness.sh writes.
 #
-# `ster calibrate` is checked to fit and write a calibration on two labelled
-# examples first, and `ster decide --calibration` to read it back. Each test
+# `<program> calibrate` is checked to fit and write a calibration on two labelled
+# examples first, and `<program> decide --calibration` to read it back. Each test
 # then names a missing, unreadable or broken calibration, one fitted for
 # another model, or an output that cannot be written, and checks the
 # declared sentence and exit status.
 #
-# Usage: tests/decide/calibration.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/decide/calibration.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=calibration . "$(dirname "$0")/harness.sh"
 
 jq '{examples: [(. + {answers: {weather: "calm"}}),
@@ -17,7 +17,7 @@ jq '{examples: [(. + {answers: {weather: "calm"}}),
   "$ROOT/ok.json" >"$ROOT/examples.json"
 CALIBRATE="calibrate --model $MODEL --chat-template off --examples $ROOT/examples.json --ece-bins 10"
 run 0 $CALIBRATE --output "$ROOT/calibration.json"
-jq -e '.schema == "ster-calibration/1" and .temperature > 0' "$ROOT/calibration.json" >/dev/null \
+jq -e '.schema == "'"${OWN_ID}"'-calibration/1" and .temperature > 0' "$ROOT/calibration.json" >/dev/null \
   || fail "calibrate wrote no calibration: $(cat "$ROOT/calibration.json")"
 run 0 $DECIDE --request "$ROOT/ok.json" --calibration "$ROOT/calibration.json"
 passed "a calibration is fitted, written and read back"
@@ -44,14 +44,14 @@ a_directory_named_as_the_calibration_is_refused() {
 a_calibration_that_is_not_json_is_refused() {
   printf 'temperature = 1' >"$ROOT/broken.json"
   run 1 $DECIDE --request "$ROOT/ok.json" --calibration "$ROOT/broken.json"
-  said "Error: reading the calibration $ROOT/broken.json: it is not JSON, and the calibration is the JSON \`ster calibrate --output <file>\` writes: it is another kind of file, or one broken by hand; observed: path: $ROOT/broken.json (a file, 15 bytes, "
+  said "Error: reading the calibration $ROOT/broken.json: it is not JSON, and the calibration is the JSON \`$OWN_PROGRAM calibrate --output <file>\` writes: it is another kind of file, or one broken by hand; observed: path: $ROOT/broken.json (a file, 15 bytes, "
   passed a_calibration_that_is_not_json_is_refused
 }
 
 a_calibration_of_another_schema_is_refused() {
-  calibration old '.schema = "ster-calibration/0"'
+  calibration old '.schema = "'"${OWN_ID}"'-calibration/0"'
   run 1 $DECIDE --request "$ROOT/ok.json" --calibration "$CALIBRATION"
-  said "Error: reading calibration $CALIBRATION: it declares schema \"ster-calibration/0\", and this Ster reads ster-calibration/1"
+  said "Error: reading calibration $CALIBRATION: it declares schema \"${OWN_ID}-calibration/0\", and this $OWN_NAME reads ${OWN_ID}-calibration/1"
   passed a_calibration_of_another_schema_is_refused
 }
 

@@ -1,10 +1,10 @@
 //! Building one block from the config's reading and the weights: the mixer
 //! its family runs on this layer, the feed-forward and the norms.
 
-use candle_nn::VarBuilder;
-use candle_transformers::models::llama::Config;
+use neurony::VarBuilder;
+use transformatory::models::llama::Config;
 
-use crate::lora::Adapters;
+use crate::lora::{Adapters, Site, Target};
 
 use super::super::super::{Architecture, DeltaRuleForm, attention::Attention};
 use super::super::dense::FeedForward;
@@ -30,11 +30,11 @@ pub(super) struct Loader<'a> {
 
 impl Loader<'_> {
     /// The block norm the family names `name`.
-    pub(super) fn norm(&self, name: &str) -> candle_core::Result<Norm> {
+    pub(super) fn norm(&self, name: &str) -> tensory::Result<Norm> {
         self.spec.load(self.config.hidden_size, self.builder.pp(name))
     }
 
-    pub(super) fn feed_forward(&self) -> candle_core::Result<FeedForwardBlock> {
+    pub(super) fn feed_forward(&self) -> tensory::Result<FeedForwardBlock> {
         feed_forward_block(
             &self.builder,
             self.config,
@@ -44,7 +44,7 @@ impl Loader<'_> {
         )
     }
 
-    pub(super) fn attention(&self) -> candle_core::Result<Attention> {
+    pub(super) fn attention(&self) -> tensory::Result<Attention> {
         Attention::load(
             &self.builder,
             self.config,
@@ -81,7 +81,7 @@ impl Loader<'_> {
     /// A normed `mixer` and a normed feed-forward, as MiniMax-Text-01's
     /// lightning layers, Qwen3-Next's linear-attention layers, LFM2's
     /// convolution layers and Falcon-H1's parallel layers run them.
-    fn beside_feed_forward(&self, mixer: Mixer) -> candle_core::Result<Block> {
+    fn beside_feed_forward(&self, mixer: Mixer) -> tensory::Result<Block> {
         let names = self.architecture.names;
         Ok(self.plain(
             Some(self.norm(names.attention_norm)?),
@@ -102,7 +102,7 @@ impl Block {
         layer: usize,
         adapters: &Adapters,
         shared: Option<(&SharedBlock, &VarBuilder<'_>)>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let loader = Loader {
             builder,
             config,
@@ -124,7 +124,7 @@ impl Loader<'_> {
     fn recurrent(
         &self,
         shared: Option<(&SharedBlock, &VarBuilder<'_>)>,
-    ) -> candle_core::Result<Option<Block>> {
+    ) -> tensory::Result<Option<Block>> {
         let (config, architecture, layer) = (self.config, self.architecture, self.layer);
         let (builder, names) = (&self.builder, architecture.names);
         let hidden = config.hidden_size;
@@ -207,7 +207,13 @@ impl Loader<'_> {
                 Some(heads) => {
                     Mixer::Structured(Structured::load(scan, hidden, eps, state_space, heads)?)
                 }
-                None => Mixer::StateSpace(StateSpace::load(scan, hidden, eps, state_space)?),
+                None => {
+                    let sites = [
+                        Site::at(self.adapters, self.layer, Target::StateIn),
+                        Site::at(self.adapters, self.layer, Target::StateOut),
+                    ];
+                    Mixer::StateSpace(StateSpace::load(scan, hidden, eps, state_space, sites)?)
+                }
             };
             let (feed_forward_norm, feed_forward) = if state_space.feed_forward {
                 (Some(self.norm(names.feed_forward_norm)?), Some(self.feed_forward()?))
@@ -239,7 +245,7 @@ impl Loader<'_> {
 
     /// An attention block: Nemotron-H's lone sublayers, DeciLM's per-layer
     /// plan, or the family's attention and feed-forward between its norms.
-    fn planned(&self) -> candle_core::Result<Block> {
+    fn planned(&self) -> tensory::Result<Block> {
         let (architecture, layer) = (self.architecture, self.layer);
         let names = architecture.names;
         // Nemotron-H: one norm and one sublayer per block — the feed-forward

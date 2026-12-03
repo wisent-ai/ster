@@ -1,13 +1,13 @@
 #!/bin/sh
-# Real test of how reading a prompt set (`ster.prompts`), exporting states
-# (`ster.extract`), comparing artifacts (`ster.vector.compare`) and
-# projecting a pair set (`ster.vector.project`) fail, through the built
+# Real test of how reading a prompt set (`<program>.prompts`), exporting states
+# (`<program>.extract`), comparing artifacts (`<program>.vector.compare`) and
+# projecting a pair set (`<program>.vector.project`) fail, through the built
 # binary on the four-layer fixture. Two artifacts are trained at layers 1
 # and 2 and one at layer 3; each test names an input that is wrong in one
 # way and reads what was refused and what was written. The run's home and
 # fixture are tests/runtime/harness.sh's.
 #
-# Usage: tests/steering/workflow.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/steering/workflow.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=steering-workflow . "$(dirname "$0")/../runtime/harness.sh"
 train() {
   run 0 vector train --model "$ROOT/base" --pairs docs/examples/pairs.json --output "$1" --layers "$2"

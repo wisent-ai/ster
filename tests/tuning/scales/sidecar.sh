@@ -1,15 +1,15 @@
 #!/bin/sh
-# Real test of the sidecar declarations no Ster trainer writes
-# (`ster.lora.artifact`: rank-zero, alpha-invalid, hidden-size-zero,
+# Real test of the sidecar declarations no the product trainer writes
+# (`<program>.lora.artifact`: rank-zero, alpha-invalid, hidden-size-zero,
 # targets-none, layers-none, target-repeated, layer-repeated), through the
 # built binary on the four-layer fixture.
 #
-# One real adapter is trained with `ster tune sft`; each test copies it,
-# rewrites one field of its sidecar through jq and reads the copy with `ster
+# One real adapter is trained with `<program> tune sft`; each test copies it,
+# rewrites one field of its sidecar through jq and reads the copy with `<program>
 # tune inspect`, which refuses it before any tensor is trusted. Every
 # refusal names the sidecar and the weights it read.
 #
-# Usage: tests/tuning/scales/sidecar.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/tuning/scales/sidecar.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=sidecar
 . "$(dirname "$0")/../harness.sh"
 
@@ -31,7 +31,7 @@ a_sidecar_declaring_rank_zero_is_refused() {
   rewritten rank-zero '.rank = 0'
   inspect 1
   said "Error: checking the adapter artifact: the sidecar declares rank 0, and an adapter of rank 0 stores no update"
-  said "; observed: rank: 0; sidecar $SIDECAR, weights $ADAPTER; fix: use the sidecar the ster tune command wrote beside these weights"
+  said "; observed: rank: 0; sidecar $SIDECAR, weights $ADAPTER; fix: use the sidecar the $OWN_PROGRAM tune command wrote beside these weights"
   passed a_sidecar_declaring_rank_zero_is_refused
 }
 

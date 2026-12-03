@@ -1,6 +1,6 @@
 //! PhiMoE's SparseMixer routing.
 
-use candle_core::{D, Tensor};
+use tensory::{D, Tensor};
 
 /// PhiMoE's SparseMixer as Transformers' `sparsemixer` runs it outside
 /// training. Each of `rounds` rounds takes the highest logit not yet chosen
@@ -14,7 +14,7 @@ pub(super) fn sparse_mixer(
     rounds: usize,
     jitter: f32,
     routed: &mut [Vec<u32>],
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let (tokens, count) = logits.dims2()?;
     let host = logits.to_vec2::<f32>()?;
     // Per round: an additive mask, zero for an expert kept and minus
@@ -46,7 +46,7 @@ pub(super) fn sparse_mixer(
     for (drop, pick) in dropped.into_iter().zip(picked) {
         let drop = Tensor::from_vec(drop, (tokens, count), device)?;
         let pick = Tensor::from_vec(pick, (tokens, count), device)?;
-        let gates = candle_nn::ops::softmax(&(logits + drop)?, D::Minus1)?;
+        let gates = neurony::ops::softmax(&(logits + drop)?, D::Minus1)?;
         weights = (weights + (gates * pick)?)?;
     }
     Ok(weights)

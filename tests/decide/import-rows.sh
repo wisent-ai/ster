@@ -1,7 +1,7 @@
 #!/bin/sh
 # Real test of why a row of a JSONL export cannot become a labelled decision
-# (`ster.decisions.import.rows`, docs/guide/errors/decide-pipeline.md),
-# through `ster decisions import` itself:
+# (`<program>.decisions.import.rows`, docs/guide/errors/decide-pipeline.md),
+# through `<program> decisions import` itself:
 #
 #   * an export with one good row and one refused row of every cause is
 #     imported, and its report lists each refused row by its line under its
@@ -9,7 +9,7 @@
 #   * an export whose only row is refused for one cause is refused (exit 1)
 #     with that row's cause, its values and its fix, and writes nothing.
 #
-# Usage: tests/decide/import-rows.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/decide/import-rows.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=import-rows . "$(dirname "$0")/harness.sh"
 
 # refused NAME ROW: import the export holding ROW alone, which must be
@@ -28,7 +28,7 @@ every_refused_row_is_reported_under_its_cause() {
     'not json' \
     '{"context": "the sea", "options": ["calm", "rough"], "label": 2}' >"$ROOT/mixed.jsonl"
   run 0 decisions import --input "$ROOT/mixed.jsonl" --question-id weather --instructions "how is the sea ?" --output "$ROOT/mixed.json"
-  [ "$(echo "$out" | jq -c '[.report.rejected[] | [.line, .cause.id, .cause.exit, .cause.functionality]]')" = '[[2,"row-not-json",1,"ster.decisions.import.rows"],[3,"row-label-outside",1,"ster.decisions.import.rows"]]' ] \
+  [ "$(echo "$out" | jq -c '[.report.rejected[] | [.line, .cause.id, .cause.exit, .cause.functionality]]')" = '[[2,"row-not-json",1,"'"${OWN_ID}"'.decisions.import.rows"],[3,"row-label-outside",1,"'"${OWN_ID}"'.decisions.import.rows"]]' ] \
     || fail "the report did not list lines 2 and 3 under their causes: $out"
   [ "$(echo "$out" | jq -r '.report.rejected[1].reason')" = "importing line 3 of $ROOT/mixed.jsonl: the label 2 of line 3 names no option: the row has 2 options, numbered from 0 to 1; observed: the options: [\"calm\",\"rough\"]; fix: set the label of line 3 to the index of the right option, 0 to 1" ] \
     || fail "line 3's reason is not its declared refusal: $out"
@@ -93,7 +93,7 @@ a_row_with_one_option_is_refused() {
 
 a_row_with_too_many_options_is_refused() {
   refused options-many "$(jq -nc '{context: "the sea", options: [range(27) | "option \(.)"], label: 0}')"
-  said "line 1 has 27 options, and Ster labels at most 26, one letter each"
+  said "line 1 has 27 options, and $OWN_NAME labels at most 26, one letter each"
   passed a_row_with_too_many_options_is_refused
 }
 

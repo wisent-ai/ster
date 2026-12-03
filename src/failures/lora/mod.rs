@@ -15,9 +15,9 @@ pub static TARGET_UNKNOWN: Cause = Cause {
     usage: true,
     exit: None,
     failed: "reading the adapter targets",
-    cause: "unknown adapter target {target}; expected one of query, key, value, output, gate, up, down",
+    cause: "unknown adapter target {target}; expected one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out",
     observed: "--targets {targets}",
-    remedy: "name targets among query, key, value, output, gate, up and down (or q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj), comma-separated",
+    remedy: "name targets among query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in and state_out (or q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj, w1, w3, w2, in_proj, out_proj), comma-separated",
     test: "tests/tuning/runs/adapters.sh::an_unknown_target_is_refused_before_the_model_loads",
 };
 
@@ -27,7 +27,7 @@ pub static TARGETS_NONE: Cause = Cause {
     usage: true,
     exit: None,
     failed: "reading the adapter targets",
-    cause: "adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down",
+    cause: "adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out",
     observed: "--targets {targets}",
     remedy: "give --targets at least one projection, such as query,value",
     test: "tests/tuning/runs/adapters.sh::no_target_is_refused_before_the_model_loads",
@@ -93,6 +93,30 @@ pub static LAYERS_NONE: Cause = Cause {
     test: "tests/tuning/runs/adapters.sh::a_model_without_layers_is_refused",
 };
 
+pub static EXPERT_DECOMPOSED: Cause = Cause {
+    id: "expert-decomposed",
+    code: Code::Config,
+    usage: true,
+    exit: None,
+    failed: "reading the adapter spec",
+    cause: "--dora decomposes each adapter against the weight it adapts, and {target} is one adapter shared by every routed expert of a layer, whose weights differ, so its magnitude has no one weight to be the norm of",
+    observed: "--dora; --targets {targets}",
+    remedy: "train expert targets without --dora, or leave expert_gate, expert_up and expert_down out of a decomposed adapter",
+    test: "tests/tuning/runs/adapters.sh::a_decomposed_expert_adapter_is_refused_before_the_model_loads",
+};
+
+pub static DORA_QUANTIZED: Cause = Cause {
+    id: "dora-quantized",
+    code: Code::Config,
+    usage: true,
+    exit: None,
+    failed: "reading the adapter spec",
+    cause: "--dora rescales each adapted row to a magnitude measured against the base weight, and --precision {precision} holds the base's projection weights quantized, so the magnitudes would be measured against weights the run does not compute with",
+    observed: "--dora --precision {precision}",
+    remedy: "train a decomposed adapter at --precision f32, f16 or bf16, or drop --dora at {precision}",
+    test: "tests/tuning/runs/adapters.sh::a_decomposed_adapter_on_a_quantized_base_is_refused_before_the_model_loads",
+};
+
 /// The rank, alpha, targets and layers a trainer is given.
 pub static SPEC: Operation = Operation {
     id: "ster.lora.spec",
@@ -109,6 +133,8 @@ pub static SPEC: Operation = Operation {
         &ALPHA_UNUSABLE,
         &LAYER_PAST,
         &LAYERS_NONE,
+        &EXPERT_DECOMPOSED,
+        &DORA_QUANTIZED,
     ],
 };
 

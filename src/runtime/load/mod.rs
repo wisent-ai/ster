@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use candle_nn::VarMap;
+use wisent_errors::Fallible as Result;
+use neurony::VarMap;
 
 use crate::{
     failures::{model::weights as causes, refuse},
@@ -12,6 +12,9 @@ use crate::{
 };
 
 use super::{DeviceChoice, Runtime, device::Precision, validate_layers};
+
+/// What a refusal of a T5 checkpoint names as the pass served adapters run in.
+const SERVED_PASS: &str = concat!(crate::own_program!(), " serve --lora");
 
 /// Refuses a setting a config states that the decoder cannot run, through
 /// the declared cause of its reason (`ster.model.config.settings-*`, one per
@@ -48,10 +51,14 @@ macro_rules! refused {
 mod base;
 mod checkpoint;
 mod config;
+mod full;
 mod family;
 mod gguf;
 mod hy_v4;
 mod mistral;
+mod quantized;
+mod t5;
+mod trainable;
 
 use base::BaseLoad;
 pub use checkpoint::Checkpoint;
@@ -76,9 +83,16 @@ impl Runtime {
         device: DeviceChoice,
         precision: Precision,
     ) -> Result<Self> {
-        let base = BaseLoad::resolve(model, revision, device, precision)?;
+        // A T5 checkpoint is an encoder-decoder network of its own; every
+        // other is read as a causal decoder.
+        let source = Checkpoint::resolve(model, revision)?;
+        let (raw, _) = config::read(&source.config, source.layout)?;
+        if t5::is_t5(&raw) {
+            return t5::load(source, &raw, model, device, precision);
+        }
+        let base = BaseLoad::from_source(source, model, device, precision)?;
         let model_impl = base.decoder(model, lora::Adapters::default())?;
-        Ok(base.finish(model, model_impl))
+        base.finish(model, model_impl)
     }
 
     /// Loads a model with frozen LoRA adapters read from an artifact.
@@ -199,57 +213,67 @@ impl Runtime {
         base.architecture
             .check_targets(&artifact.targets, &base.config, model)?;
         artifact.validate_widths(lora::Widths::for_decoder(&base.config, &base.architecture))?;
+        artifact.vision_fit(base.vision.as_ref().map(|(vision, _)| vision), model)?;
         let adapters = lora::Adapters::from_artifact(&artifact, &base.device, base.dtype)?;
         let model_impl = base.decoder(model, adapters)?;
-        Ok((base.finish(model, model_impl), artifact))
+        Ok((base.finish(model, model_impl)?, artifact))
     }
 
-    /// Loads a model with fresh trainable adapters; the `VarMap` owns them.
-    ///
-    /// The base weights are mapped read-only exactly as `load` maps them and
-    /// are never registered in the returned map, which is what makes "train
-    /// only the adapters" a structural property rather than a convention: the
-    /// optimizer is handed `varmap.all_vars()` and there is nothing else in it.
-    pub fn load_trainable(
-        model: &str,
-        revision: Option<&str>,
-        device: DeviceChoice,
-        spec: &lora::Spec,
-    ) -> Result<(Self, VarMap)> {
-        Self::load_trainable_at(model, revision, device, spec, Precision::F32)
-    }
-
-    /// The same load at a stated precision, and the one place the two dtypes
-    /// differ.
-    ///
-    /// The base weights are mapped at `precision`; the adapters are created at
-    /// `param_dtype`, which is always F32. That split is the whole of mixed
-    /// precision and it is not decoration: a low-rank update is small relative
-    /// to the weight it corrects, and in half precision an update below the
-    /// weight's own ulp rounds to nothing — the adapter would train and the
-    /// model would not move. `AdamW` builds both moments at each variable's
-    /// own dtype, so keeping the variables in F32 keeps the optimizer state
-    /// F32 for free, and `lora::Adapter::forward` already casts each factor to
-    /// the activation's dtype through a differentiable `to_dtype`, whose
-    /// backward casts the gradient back. Nothing between the two dtypes has to
-    /// be arranged; it only has to not be undone.
-    pub fn load_trainable_at(
-        model: &str,
-        revision: Option<&str>,
-        device: DeviceChoice,
-        spec: &lora::Spec,
-        precision: Precision,
-    ) -> Result<(Self, VarMap)> {
-        let base = BaseLoad::resolve(model, revision, device, precision)?;
-        spec.validate(base.config.num_hidden_layers)?;
-        base.architecture
-            .check_targets(&spec.targets, &base.config, model)?;
-        let spec = spec.resolved(base.config.num_hidden_layers);
-        let widths = lora::Widths::for_decoder(&base.config, &base.architecture);
-        let varmap = VarMap::new();
-        let adapters =
-            lora::Adapters::fresh(&spec, &varmap, widths, &base.device, base.param_dtype)?;
-        let model_impl = base.decoder(model, adapters)?;
-        Ok((base.finish(model, model_impl), varmap))
+    /// The generation adapter at `path` as a set a pass may be sampled
+    /// under in place of the loaded adapters ([`lora::served`]), through
+    /// every check attaching it at load makes: a generation adapter, of
+    /// this model, as wide, at layers and targets it has, its factors fitting
+    /// each projection. An adapter on the vision tower is refused: the image
+    /// path keeps the adapters it was loaded with.
+    pub fn served_adapters(&self, path: &Path) -> Result<std::sync::Arc<lora::Adapters>> {
+        let model = self.model.causal(SERVED_PASS)?;
+        let config = model.config();
+        let architecture = model.architecture();
+        let artifact = lora::Artifact::load(path, &self.device)?;
+        let shown = path.display().to_string();
+        if artifact.kind == lora::Kind::Reward {
+            return Err(refuse(
+                &causes::ARTIFACT_KIND,
+                &[
+                    ("path", &shown),
+                    ("model", &self.model_id),
+                    ("found", "reward model"),
+                    ("wanted", "generation adapter"),
+                    ("kind", artifact.kind.name()),
+                ],
+            ));
+        }
+        if artifact.model != self.model_id {
+            return Err(refuse(
+                &causes::ARTIFACT_MODEL,
+                &[
+                    ("path", &shown),
+                    ("model", &format!("{:?}", self.model_id)),
+                    ("trained", &format!("{:?}", artifact.model)),
+                ],
+            ));
+        }
+        if artifact.hidden_size != config.hidden_size {
+            return Err(refuse(
+                &causes::ARTIFACT_WIDTH,
+                &[
+                    ("path", &shown),
+                    ("model", &self.model_id),
+                    ("trained", &artifact.hidden_size.to_string()),
+                    ("width", &config.hidden_size.to_string()),
+                ],
+            ));
+        }
+        validate_layers(&artifact.layers, config.num_hidden_layers)?;
+        architecture.check_targets(&artifact.targets, config, &self.model_id)?;
+        artifact.validate_widths(lora::Widths::for_decoder(config, architecture))?;
+        let adapters = lora::Adapters::from_artifact(&artifact, &self.device, self.dtype)?;
+        if let Some(module) = adapters.vision_modules().first() {
+            return Err(refuse(
+                &crate::failures::runtime::serve::LORA_VISION,
+                &[("path", &shown), ("module", module)],
+            ));
+        }
+        Ok(std::sync::Arc::new(adapters))
     }
 }

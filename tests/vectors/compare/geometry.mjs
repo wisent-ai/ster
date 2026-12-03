@@ -3,10 +3,11 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, nativeInteger } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('vectors/compare', async run => {
     const { model, config } = await createCheckpoint(run, 'model');
-    const source = realpathSync(run.input('STER_TEST_PAIRS'));
+    const source = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_PAIRS`));
     const sourceBytes = readFileSync(source);
     const pairSet = JSON.parse(sourceBytes);
     run.report.inputs.push({ path: source, sha256: digest(sourceBytes) });
@@ -35,7 +36,7 @@ await qualify('vectors/compare', async run => {
     assert.deepEqual(report.layers, selectedLayers);
     assert.deepEqual([report.most_different.a, report.most_different.b], [originalLabel, reverseLabel]);
     // Opposite unit directions have a negative normalized dot product:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/compare/mod.rs
+    // the product's repository, src/workflow/compare/mod.rs
     assert.ok(report.most_different.cosine < 0, 'the comparison did not identify the sign reversal');
     const indices = new Map(report.labels.map((label, index) => [label, index]));
     const originalDistances = report.distance[indices.get(originalLabel)];
@@ -62,7 +63,7 @@ await qualify('vectors/compare', async run => {
     const tooFew = await run.api('vector/compare', { artifacts: single, clusters: nativeInteger(String(single.length)) }, USAGE);
     assert.deepEqual(tooFew.events.filter(event => event.type === 'log'), [], 'too few artifacts must refuse before native execution');
     // The next count beyond the native maximum is a refusal boundary, not a preset:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/compare/mod.rs
+    // the product's repository, src/workflow/compare/mod.rs
     const excessive = artifacts.length + 1;
     await run.cli(['vector', 'compare', ...artifacts, '--clusters', String(excessive)], FAILURE);
     await run.api('vector/compare', { artifacts, clusters: nativeInteger(String(excessive)) }, FAILURE);

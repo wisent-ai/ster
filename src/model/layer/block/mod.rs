@@ -4,7 +4,7 @@
 mod load;
 mod norms;
 
-use candle_core::Tensor;
+use tensory::Tensor;
 
 use super::super::{Cache, Mode, Pass};
 use super::altup;
@@ -75,7 +75,7 @@ impl Block {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         // DeciLM's no-op attention: the block is its feed-forward alone, or
         // nothing at all.
         if let Mixer::Skip = self.mixer {
@@ -146,7 +146,7 @@ impl Block {
     }
 
     /// A sublayer's output as it joins the residual stream.
-    fn scaled(&self, output: Tensor) -> candle_core::Result<Tensor> {
+    fn scaled(&self, output: Tensor) -> tensory::Result<Tensor> {
         match self.residual_multiplier {
             Some(multiplier) => output * multiplier,
             None => Ok(output),
@@ -163,14 +163,14 @@ impl Block {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         Ok(match &self.mixer {
             // DeciLM's no-op attention adds nothing to the residual.
             Mixer::Skip => normed.zeros_like()?,
             Mixer::Attention(attention) => {
                 attention.forward(normed, index_pos, layer, cache, mask, mode)?
             }
-            Mixer::StateSpace(state_space) => state_space.forward(normed, layer, cache)?,
+            Mixer::StateSpace(state_space) => state_space.forward(normed, layer, cache, mode.route)?,
             Mixer::Structured(structured) => structured.forward(normed, layer, cache)?,
             Mixer::ShortConv(convolution) => convolution.forward(normed, layer, cache)?,
             Mixer::DeltaRule(delta) => delta.forward(normed, layer, cache)?,
@@ -210,7 +210,7 @@ impl Block {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let normed = optional_norm(self.attention_norm.as_ref(), input, mode.pass)?;
         let mixed = self.mix(&normed, embedded, index_pos, layer, cache, mask, mode)?;
         optional_norm(self.attention_output_norm.as_ref(), &mixed, mode.pass)
@@ -225,7 +225,7 @@ impl Block {
         layer: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let Some(feed_forward_block) = &self.feed_forward else {
             return input.zeros_like();
         };
@@ -236,7 +236,7 @@ impl Block {
 }
 
 /// `hidden` through `norm` when the block has one at this position.
-fn optional_norm(norm: Option<&Norm>, hidden: &Tensor, pass: Pass) -> candle_core::Result<Tensor> {
+fn optional_norm(norm: Option<&Norm>, hidden: &Tensor, pass: Pass) -> tensory::Result<Tensor> {
     match norm {
         Some(norm) => norm.forward(hidden, pass),
         None => Ok(hidden.clone()),

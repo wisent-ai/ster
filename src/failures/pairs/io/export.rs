@@ -14,7 +14,7 @@ const DOCS: &str = page!("pairs-export");
 /// The refusal an export that cannot be read as text meets: nothing there
 /// (this functionality's own cause, naming `flag`, the flag that named it),
 /// or the `ster.file` layer's reason it cannot be read as UTF-8 text.
-pub fn read_refusal(path: &Path, flag: &str, error: &std::io::Error) -> anyhow::Error {
+pub fn read_refusal(path: &Path, flag: &str, error: &std::io::Error) -> wisent_errors::Fault {
     if error.kind() != std::io::ErrorKind::NotFound {
         return file::read::refusal(&format!("the export named by {flag}"), path, error);
     }

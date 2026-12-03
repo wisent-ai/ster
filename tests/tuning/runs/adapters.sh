@@ -1,18 +1,18 @@
 #!/bin/sh
 # Real test of how LoRA adapters fail: the spec a trainer is given
-# (`ster.lora.spec`) and the artifact a trained adapter travels in
-# (`ster.lora.artifact`), through the built binary on the four-layer
+# (`<program>.lora.spec`) and the artifact a trained adapter travels in
+# (`<program>.lora.artifact`), through the built binary on the four-layer
 # fixture.
 #
 # The spec settings are refused with exit status 2 before anything is
 # read: the runs name a model that does not exist. One real adapter is
-# trained with `ster tune sft`; each artifact test copies it and breaks one
+# trained with `<program> tune sft`; each artifact test copies it and breaks one
 # thing (the sidecar removed, unreadable, rewritten through jq, or the
-# weights replaced), then reads it with `ster tune inspect`. The adapters
+# weights replaced), then reads it with `<program> tune inspect`. The adapters
 # no trainer writes (a NaN factor, a head on an adapter, a key projection
 # of another width) are written as safetensors by hand.
 #
-# Usage: tests/tuning/runs/adapters.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/tuning/runs/adapters.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=adapters
 . "$(dirname "$0")/../harness.sh"
 
@@ -40,22 +40,48 @@ inspect() {
 handmade() {
   ADAPTER="$ROOT/$1.safetensors"
   SIDECAR="$ROOT/$1.json"
-  printf '%s' "$2" | jq --arg model "$MODEL" '. + {schema_version: 1, product: "ster", model: $model,
+  printf '%s' "$2" | jq --arg model "$MODEL" '. + {schema_version: 1, product: "'"${OWN_ID}"'", model: $model,
     model_revision: null, alpha: 1, layers: [0], hidden_size: 64, train: {}}' >"$SIDECAR"
   safetensors "$ADAPTER" "$3" "$4"
 }
 
 an_unknown_target_is_refused_before_the_model_loads() {
   tune 2 sft "$SFT" --model "$ABSENT" --targets query,nope
-  said "Error: reading the adapter targets: unknown adapter target \"nope\"; expected one of query, key, value, output, gate, up, down; observed: --targets nope"
+  said "Error: reading the adapter targets: unknown adapter target \"nope\"; expected one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out; observed: --targets nope"
   unsaid "finding model"
   passed an_unknown_target_is_refused_before_the_model_loads
 }
 
 no_target_is_refused_before_the_model_loads() {
   tune 2 sft "$SFT" --model "$ABSENT" --targets ,
-  said "Error: reading the adapter targets: adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down; observed: --targets \",\""
+  said "Error: reading the adapter targets: adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out; observed: --targets \",\""
   passed no_target_is_refused_before_the_model_loads
+}
+
+a_decomposed_expert_adapter_is_refused_before_the_model_loads() {
+  tune 2 sft "$SFT" --model "$ABSENT" --targets query,expert_up --dora
+  said "Error: reading the adapter spec: --dora decomposes each adapter against the weight it adapts, and expert_up is one adapter shared by every routed expert of a layer, whose weights differ, so its magnitude has no one weight to be the norm of; observed: --dora; --targets query,expert_up"
+  unsaid "finding model"
+  passed a_decomposed_expert_adapter_is_refused_before_the_model_loads
+}
+
+an_expert_target_on_a_dense_model_is_refused() {
+  tune 2 sft "$SFT" --targets expert_up
+  said "Error: placing LoRA adapters on $MODEL: this model has no single expert_up projection to adapt because its feed-forward has no routed experts reading the hidden state for one adapter to be shared by: a dense feed-forward, or latent experts that read a narrower state; observed: targets this model has: query, key, value, output, gate, up, down; targets asked for: expert_up; fix: choose adapter targets among query, key, value, output, gate, up, down with --targets"
+  passed an_expert_target_on_a_dense_model_is_refused
+}
+
+a_state_target_on_an_attention_model_is_refused() {
+  tune 2 sft "$SFT" --targets state_out
+  said "Error: placing LoRA adapters on $MODEL: this model has no single state_out projection to adapt because its blocks hold no Mamba state-space mixer for a state_in or state_out adapter to sit on (a Mamba-2 structured scan included, whose input projection is split among heads); observed: targets this model has: query, key, value, output, gate, up, down; targets asked for: state_out"
+  passed a_state_target_on_an_attention_model_is_refused
+}
+
+a_decomposed_adapter_on_a_quantized_base_is_refused_before_the_model_loads() {
+  tune 2 sft "$SFT" --model "$ABSENT" --precision q4 --dora
+  said "Error: reading the adapter spec: --dora rescales each adapted row to a magnitude measured against the base weight, and --precision q4 holds the base's projection weights quantized, so the magnitudes would be measured against weights the run does not compute with; observed: --dora --precision q4; fix: train a decomposed adapter at --precision f32, f16 or bf16, or drop --dora at q4"
+  unsaid "finding model"
+  passed a_decomposed_adapter_on_a_quantized_base_is_refused_before_the_model_loads
 }
 
 a_rank_of_zero_is_refused_before_the_model_loads() {
@@ -123,7 +149,7 @@ a_sidecar_that_is_not_one_is_refused() {
   copied not-json
   echo nope >"$SIDECAR"
   inspect 1
-  said "Error: reading the adapter's sidecar $SIDECAR: it is not JSON, and the adapter's sidecar is the JSON sidecar a \`ster tune\` command writes beside the adapter's .safetensors file: it is another kind of file, or one broken by hand; observed: path: $SIDECAR (a file, 5 bytes, "
+  said "Error: reading the adapter's sidecar $SIDECAR: it is not JSON, and the adapter's sidecar is the JSON sidecar a \`$OWN_PROGRAM tune\` command writes beside the adapter's .safetensors file: it is another kind of file, or one broken by hand; observed: path: $SIDECAR (a file, 5 bytes, "
   passed a_sidecar_that_is_not_one_is_refused
 }
 
@@ -150,14 +176,14 @@ adapter_weights_of_a_dtype_candle_does_not_load_are_refused() {
 a_sidecar_of_another_schema_is_refused() {
   rewritten schema '.schema_version = 2'
   inspect 1
-  said "Error: checking the adapter artifact: adapter artifact schema 2 is unsupported; this Ster build reads schema 1"
+  said "Error: checking the adapter artifact: adapter artifact schema 2 is unsupported; this $OWN_NAME build reads schema 1"
   passed a_sidecar_of_another_schema_is_refused
 }
 
 a_sidecar_of_another_product_is_refused() {
   rewritten product '.product = "other"'
   inspect 1
-  said "Error: checking the adapter artifact: adapter artifact belongs to product \"other\", not Ster; observed: product: \"other\""
+  said "Error: checking the adapter artifact: adapter artifact belongs to product \"other\", not $OWN_NAME; observed: product: \"other\""
   passed a_sidecar_of_another_product_is_refused
 }
 
@@ -227,6 +253,10 @@ an_output_under_a_file_is_refused() {
 
 an_unknown_target_is_refused_before_the_model_loads
 no_target_is_refused_before_the_model_loads
+a_decomposed_expert_adapter_is_refused_before_the_model_loads
+an_expert_target_on_a_dense_model_is_refused
+a_state_target_on_an_attention_model_is_refused
+a_decomposed_adapter_on_a_quantized_base_is_refused_before_the_model_loads
 a_rank_of_zero_is_refused_before_the_model_loads
 an_alpha_of_zero_is_refused_before_the_model_loads
 a_layer_past_the_model_is_refused

@@ -1,7 +1,9 @@
 //! MPT, ChatGLM, GLM, GLM-4, InternLM2, EXAONE 3 and TeleChat2.
 
-use anyhow::Result;
-use serde_json::{Map, Value};
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
+use dane::{Map, Value};
 
 use crate::model::{
     ALIBI_SPAN, Activation, Architecture, FeedForwardKind, Names, NormKind, Positions, QkvLayout,
@@ -46,7 +48,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["apply_residual_connection_post_layernorm", "embed_layernorm"],
-                    "{} adds its residual after the norm (apply_residual_connection_post_layernorm) or normalises the embeddings (embed_layernorm); Ster implements TeleChat2's pre-norm block without an embedding norm",
+                    "{} adds its residual after the norm (apply_residual_connection_post_layernorm) or normalises the embeddings (embed_layernorm); {NAME} implements TeleChat2's pre-norm block without an embedding norm",
                     path.display()
                 );
             }
@@ -85,7 +87,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     [format!("attn_config.{key}")],
-                    "{} declares attn_config.{key} other than MPT's defaults; Ster implements MPT's plain multi-head attention with ALiBi's standard slopes",
+                    "{} declares attn_config.{key} other than MPT's defaults; {NAME} implements MPT's plain multi-head attention with ALiBi's standard slopes",
                     path.display()
                 );
             }
@@ -94,7 +96,7 @@ pub(in crate::runtime::load::family) fn configure(
                 refused!(
                     Unimplemented,
                     ["num_attention_heads" => llama.num_attention_heads],
-                    "{} uses ALiBi over {} heads; Ster implements MPT's slopes for a power-of-two head count",
+                    "{} uses ALiBi over {} heads; {NAME} implements MPT's slopes for a power-of-two head count",
                     path.display(),
                     llama.num_attention_heads
                 );
@@ -128,7 +130,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["apply_residual_connection_post_layernorm"],
-                    "{} adds its residual after the norm (apply_residual_connection_post_layernorm); Ster implements ChatGLM's pre-norm block",
+                    "{} adds its residual after the norm (apply_residual_connection_post_layernorm); {NAME} implements ChatGLM's pre-norm block",
                     path.display()
                 );
             }
@@ -137,7 +139,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["post_layer_norm"],
-                    "{} declares no final norm (post_layer_norm false); Ster implements ChatGLM with its final_layernorm",
+                    "{} declares no final norm (post_layer_norm false); {NAME} implements ChatGLM with its final_layernorm",
                     path.display()
                 );
             }
@@ -166,7 +168,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

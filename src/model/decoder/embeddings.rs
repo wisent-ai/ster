@@ -1,8 +1,8 @@
 //! The embeddings some families add beside the token table: Gemma 4's
 //! per-layer inputs and LongCat-Flash-Lite's n-gram tables.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Embedding, Linear, Module, VarBuilder, embedding};
+use tensory::{DType, Tensor};
+use neurony::{Embedding, Linear, Module, VarBuilder, embedding};
 
 use crate::failures::{model::decoder::NGRAM_ROWS, refuse_candle};
 
@@ -31,9 +31,9 @@ impl PerLayerEmbeddings {
         embedded: &Tensor,
         layers: usize,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence) = tokens.dims2()?;
-        let hidden = embedded.dim(candle_core::D::Minus1)?;
+        let hidden = embedded.dim(tensory::D::Minus1)?;
         let shape = (batch, sequence, layers, self.width);
         let identity =
             (self.embeddings.forward(tokens)? * (self.width as f64).sqrt())?.reshape(shape)?;
@@ -60,7 +60,7 @@ impl NgramEmbeddings {
         vocab: usize,
         hidden: usize,
         builder: VarBuilder<'_>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let count = spec.splits * spec.neighbors.saturating_sub(1);
         // `longcat_ngram`, the one reading that states an `NgramSpec`,
         // refuses `splits == 0 || neighbors < 2` and `hidden % tables != 0`.
@@ -70,21 +70,21 @@ impl NgramEmbeddings {
         );
         let width = hidden / count;
         let tables = (0..count)
-            .map(|index| -> candle_core::Result<(Embedding, Linear)> {
+            .map(|index| -> tensory::Result<(Embedding, Linear)> {
                 Ok((
                     embedding(
                         Self::rows(spec, vocab, index),
                         width,
                         builder.pp(format!("embedders.{index}")),
                     )?,
-                    candle_nn::linear_no_bias(
+                    neurony::linear_no_bias(
                         width,
                         hidden,
                         builder.pp(format!("post_projs.{index}")),
                     )?,
                 ))
             })
-            .collect::<candle_core::Result<Vec<_>>>()?;
+            .collect::<tensory::Result<Vec<_>>>()?;
         Ok(Self {
             tables,
             spec,
@@ -110,7 +110,7 @@ impl NgramEmbeddings {
         embedded: Tensor,
         index_pos: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence) = tokens.dims2()?;
         let rows: Vec<Vec<u32>> = tokens.to_dtype(DType::U32)?.to_vec2()?;
         let kept = self.spec.neighbors - 1;
@@ -121,7 +121,7 @@ impl NgramEmbeddings {
         let contexts: Vec<Vec<u32>> = rows
             .iter()
             .enumerate()
-            .map(|(row, tokens)| -> candle_core::Result<Vec<u32>> {
+            .map(|(row, tokens)| -> tensory::Result<Vec<u32>> {
                 // The first call of a decode has no earlier tokens.
                 let mut context = match &earlier {
                     Some(earlier) => match earlier.get(row) {
@@ -141,7 +141,7 @@ impl NgramEmbeddings {
                 context.extend_from_slice(tokens);
                 Ok(context)
             })
-            .collect::<candle_core::Result<_>>()?;
+            .collect::<tensory::Result<_>>()?;
         if cache.use_kv_cache {
             cache.ngram_context = Some(
                 contexts

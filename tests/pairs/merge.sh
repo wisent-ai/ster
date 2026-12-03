@@ -1,6 +1,6 @@
 #!/bin/sh
-# Real test of `ster pairs merge` and `ster request pairs/merge`
-# (`ster.pairs.merge`), through the built binary, on pair sets this run writes
+# Real test of `<program> pairs merge` and `<program> request pairs/merge`
+# (`<program>.pairs.merge`), through the built binary, on pair sets this run writes
 # under its own directory.
 #
 # It merges two sets and reads the merged file back: every pair of each, in
@@ -10,10 +10,11 @@
 # named do not exist), and a set that is missing. The request answers the
 # same refusal with its declared cause in json.cause.
 #
-# Usage: tests/pairs/merge.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/pairs/merge.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/pairs-merge/$RUN"
@@ -22,6 +23,8 @@ ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 MERGED="$ROOT/merged.json"
 export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -37,8 +40,8 @@ run() {
   status=$?
   set -e
   err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 request() {
   expected=$1
@@ -46,8 +49,8 @@ request() {
   out=$(printf '%s' "$3" | "$BIN" request "$2" 2>"$ROOT/stderr")
   status=$?
   set -e
-  printf '$ ster request %s <<< %s\nexit: %s\nstdout: %s\n\n' "$2" "$3" "$status" "$out" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster request $2 exited $status, expected $expected: $out"
+  printf '$ '"${OWN_ID}"' request %s <<< %s\nexit: %s\nstdout: %s\n\n' "$2" "$3" "$status" "$out" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} request $2 exited $status, expected $expected: $out"
   result=$(printf '%s\n' "$out" | jq -c 'select(.type == "result")')
 }
 said() {

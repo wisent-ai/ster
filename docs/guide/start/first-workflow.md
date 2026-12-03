@@ -85,7 +85,7 @@ ster pairs import --benchmark choices --source arc_easy.jsonl --seed <SEED> --ou
   --question /question --choices /choices/text --answer /answerKey --answer-form label --labels /choices/label
 ```
 
-See the [pair-sets guide](../pair-sets.md) for each benchmark's pairing,
+See the [pair-sets guide](../pair-sets/README.md) for each benchmark's pairing,
 the answer forms and every refusal.
 
 Run `ster pairs inspect --pairs pairs.json --dedupe-bits <BITS> --dedupe-bands

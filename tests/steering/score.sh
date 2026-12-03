@@ -1,10 +1,10 @@
 #!/bin/sh
-# Real test of `ster vector score` through the built binary
+# Real test of `<program> vector score` through the built binary
 # (docs/guide/steering/geometry.md, "Scoring a text token by token").
 #
 # It creates the reference checkpoint with `model fixture create`, fits a
 # direction on the example pairs with `vector train`, scores a text with
-# `vector score` and the same text through `ster request vector/score`, and
+# `vector score` and the same text through `<program> request vector/score`, and
 # checks what was answered: one score per token, the minimum, maximum and
 # mean the scores have, the layer and trait, and the same scores on both
 # surfaces. It then checks the refusals: a layer the artifact carries no
@@ -12,19 +12,22 @@
 # text file both given, and a request with no model. Every command, its exit
 # status and output go to the run's report.txt.
 #
-# Usage: tests/steering/score.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/steering/score.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/steering/score-$RUN"
 REPORT="$ROOT/report.txt"
 MODEL="$ROOT/model"
-VECTOR="$ROOT/calm.ster.json"
+VECTOR="$ROOT/calm.${OWN_ID}.json"
 TEXT="the sea is calm but the storm waves crash ."
 mkdir -p "$ROOT/home"
 # The binary runs under this run's own home, never the operator's.
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -36,7 +39,7 @@ run() {
   status=$?
   set -e
   err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
   if [ "$status" -ne "$expected" ]; then
     echo "FAIL: $* exited $status, expected $expected: $err" | tee -a "$REPORT" >&2
     exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
@@ -47,7 +50,7 @@ request() {
   out=$(printf '%s' "$1" | "$BIN" request vector/score 2>"$ROOT/stderr")
   status=$?
   set -e
-  printf '$ ster request vector/score <<< %s\nexit: %s\nstdout: %s\n\n' "$1" "$status" "$out" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' request vector/score <<< %s\nexit: %s\nstdout: %s\n\n' "$1" "$status" "$out" >>"$REPORT"
   out=$(printf '%s\n' "$out" | tail -n 1)  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tail.html
 }
 check() {
@@ -88,7 +91,7 @@ check "the request answers the CLI's scores" "$(echo "$out" | jq -c '[.json.toke
 a_layer_the_artifact_lacks_is_refused() {
   run 2 vector score --model "$MODEL" --vector "$VECTOR" --layer 3 --input "$TEXT"
   refused "the artifact carries no vector at layer 3; it carries layers 1, 2"
-  refused "fix: give --layer one of 1, 2, or train a vector at layer 3 with ster vector train --layers 3"
+  refused "fix: give --layer one of 1, 2, or train a vector at layer 3 with $OWN_PROGRAM vector train --layers 3"
   run 2 vector score --model "$MODEL" --vector "$VECTOR" --layer 9 --input "$TEXT"
   refused "the artifact carries no vector at layer 9"
 }

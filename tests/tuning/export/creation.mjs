@@ -4,10 +4,11 @@ import { constants as HTTP } from 'node:http2';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, greedyGeneration, nativeDocument, trainingFlags, tuningInputs } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('tuning/export', async run => {
     const { model, config, declarationBytes } = await createCheckpoint(run, 'model');
-    const examples = realpathSync(run.input('STER_TEST_EXAMPLES'));
+    const examples = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_EXAMPLES`));
     const exampleBytes = readFileSync(examples);
     run.report.inputs.push({ path: examples, sha256: digest(exampleBytes) });
     const weights = join(run.fixture, 'learned.safetensors');
@@ -44,14 +45,14 @@ await qualify('tuning/export', async run => {
     // without owned Python code, inline scripts, a server restart or a mock:
     // https://docs.vllm.ai/en/latest/cli/run-batch/
     // https://docs.vllm.ai/en/v0.18.0/api/vllm/entrypoints/openai/run_batch/
-    const consumer = realpathSync(run.input('STER_TEST_VLLM'));
+    const consumer = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_VLLM`));
     const consumerVersion = await run.expect(consumer, ['--version'], '', SUCCESS);
-    const settingsPath = realpathSync(run.input('STER_TEST_VLLM_SPEC'));
+    const settingsPath = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_VLLM_SPEC`));
     const settingsBytes = readFileSync(settingsPath);
     const settings = nativeDocument(settingsBytes, settingsPath);
     assert.ok(settings && typeof settings === 'object' && !Array.isArray(settings), 'vLLM resource inputs must be an explicit native option object');
     assert.ok(Object.hasOwn(settings, 'maxLoraRank'), 'the vLLM qualification declaration must state its supported maxLoraRank');
-    const template = realpathSync(run.input('STER_TEST_VLLM_TEMPLATE'));
+    const template = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_VLLM_TEMPLATE`));
     const templateBytes = readFileSync(template);
     const batchInput = join(run.root, 'consumer-input.jsonl');
     const batchOutput = join(run.root, 'consumer-output.jsonl');

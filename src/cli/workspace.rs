@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::Subcommand;
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
 
 use super::onboarding;
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum WorkspaceCommand {
     /// Validate, persist, and activate an existing contrastive pair set.
     Import {
@@ -22,13 +22,13 @@ pub(super) enum WorkspaceCommand {
     Show,
     /// Make an imported pair set the active input.
     Select {
-        /// Workspace name, as `ster workspace show` prints it.
+        #[arg(help = concat!("Workspace name, as `", ster::own_program!(), " workspace show` prints it"))]
         id: String,
     },
     /// Take a pair set out of the workspace and delete the workspace's copy;
     /// the source file is not touched.
     Remove {
-        /// Workspace name, as `ster workspace show` prints it.
+        #[arg(help = concat!("Workspace name, as `", ster::own_program!(), " workspace show` prints it"))]
         id: String,
     },
 }

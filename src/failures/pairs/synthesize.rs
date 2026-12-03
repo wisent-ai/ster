@@ -133,7 +133,7 @@ pub static NO_PAIRS: Cause = Cause {
 /// alternatives answer.
 pub static SYNTHESIZE: Operation = Operation {
     id: "ster.pairs.synthesize",
-    entries: &["ster pairs synthesize", "ster request pairs/synthesize"],
+    entries: &[concat!(crate::own_program!(), " pairs synthesize"), concat!(crate::own_program!(), " request pairs/synthesize")],
     uses: &[
         &crate::failures::inference::INFERENCE,
         &crate::failures::model::weights::LOAD,

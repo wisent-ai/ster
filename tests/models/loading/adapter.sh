@@ -1,20 +1,21 @@
 #!/bin/sh
 # Real test of how attaching a trained artifact at load fails
-# (`ster.model.load`), through the built binary.
+# (`<program>.model.load`), through the built binary.
 #
-# `ster model fixture create` writes a real Llama checkpoint; `ster tune sft`
-# and `ster tune reward` train a generation adapter and a reward model on it
-# for one epoch. `ster generate --adapter` is then refused a reward model, an
+# `<program> model fixture create` writes a real Llama checkpoint; `<program> tune sft`
+# and `<program> tune reward` train a generation adapter and a reward model on it
+# for one epoch. `<program> generate --adapter` is then refused a reward model, an
 # adapter trained for another checkpoint, and an adapter whose checkpoint was
 # rewritten at another width, each with its declared sentence and exit 1;
 # the adapter on its own checkpoint loads and answers first.
 #
 # Every command, its exit status and output go to the run's report.txt.
 #
-# Usage: tests/models/loading/adapter.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/models/loading/adapter.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/models/adapter-$RUN"
@@ -22,6 +23,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 TRAIN="--rank 2 --alpha 4 --epochs 1 --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-sequence 32 --batch-size 1 --seed 1"
@@ -31,7 +34,7 @@ fail() {
   exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
 }
 step() {
-  "$BIN" "$@" >>"$REPORT" 2>&1 </dev/null || fail "ster $* did not complete"
+  "$BIN" "$@" >>"$REPORT" 2>&1 </dev/null || fail "${OWN_ID} $* did not complete"
 }
 generate() {
   expected=$1
@@ -43,8 +46,8 @@ generate() {
   set -e
   # grep exits 1 when every line was a wait line; any other failure stops the run.
   err=$(grep -v '^czekam\|^koniec czekania' "$ROOT/stderr" || [ $? -eq 1 ])  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html
-  printf '$ ster generate %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster generate $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' generate %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} generate $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in

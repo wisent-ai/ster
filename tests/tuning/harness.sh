@@ -2,25 +2,58 @@
 # What every real test under tests/tuning/ shares: the binary, the run's own
 # directory and home under target/real-tests/tuning/, the report each
 # command, its exit status and its output are written to, the four-layer
-# Llama fixture `ster model fixture create` writes from
+# Llama fixture `<program> model fixture create` writes from
 # docs/examples/model/fixture.json, and the checks a test makes of a
-# refusal. Nothing outside the run's directory is read or written: HOME and
-# HF_HOME point inside it.
+# refusal. Nothing outside the run's directory is read or written: HOME,
+# XDG_DATA_HOME (the workspace), XDG_STATE_HOME and HF_HOME point inside it.
 #
-# A test names its area and sources this file from the repository root:
-#   AREA=settings . "$(dirname "$0")/harness.sh"
-# STER selects the binary, default .build/kompilator/debug/ster.
+# A test lives one folder below tests/tuning/, names its area and sources
+# this file:
+#   AREA=settings . "$(dirname "$0")/../harness.sh"
+# BINARY selects the binary, default .build/kompilator/debug/<program>.
 set -eu
-cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+cd "$(dirname "$0")/../../.."
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/tuning/$AREA-$RUN"
 mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
-export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
-unset STER_REWARD_BEARER
+export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface" \
+  XDG_DATA_HOME="$ROOT/home/data" XDG_STATE_HOME="$ROOT/home/state"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
+unset "${OWN_PREFIX}REWARD_BEARER"
+# An authority whose object store is $AUTHORITY_STORE, inside the run's directory:
+# `storage put|get|objects|rm`, as a run sends its checkpoints off the host
+# and a resume fetches them, so no test reaches a real store.
+AUTHORITY_STORE="$ROOT/store"
+sed "s/SCHEME/$AUTHORITY_ID/g" >"$ROOT/$AUTHORITY_PROGRAM" <<'EOF'
+#!/bin/sh
+store="$(dirname "$0")/store"
+[ "$1" = storage ] || { echo "unexpected: $*" >&2; exit 2; }
+path() { echo "$store/${1#SCHEME://}"; }
+case "$2" in
+  put) mkdir -p "$(dirname "$(path "$3")")" && cp "$4" "$(path "$3")" && echo '{}' ;;
+  get)
+    [ -f "$(path "$3")" ] || { echo "$3 is not stored" >&2; exit 1; }
+    if [ "$4" = - ]; then cat "$(path "$3")"; else cp "$(path "$3")" "$4"; fi ;;
+  objects)
+    printf '{"objects":['
+    sep=
+    for file in $(cd "$store/$3" 2>/dev/null && find "${4%/}" -type f 2>/dev/null | sort); do
+      printf '%s{"uri":"SCHEME://%s/%s"}' "$sep" "$3" "$file"
+      sep=,
+    done
+    printf ']}\n' ;;
+  rm) rm "$(path "$3")" ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+EOF
+chmod +x "$ROOT/$AUTHORITY_PROGRAM"
+export "${AUTHORITY_PREFIX}BIN=$ROOT/$AUTHORITY_PROGRAM"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -28,7 +61,7 @@ fail() {
   echo "FAIL: $*" | tee -a "$REPORT" >&2
   exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
 }
-# run EXPECTED ARGS...: ster ARGS, its output in $out and $err, its status
+# run EXPECTED ARGS...: <program> ARGS, its output in $out and $err, its status
 # required to be EXPECTED.
 run() {
   expected=$1
@@ -39,8 +72,8 @@ run() {
   set -e
   # grep exits 1 when every line was a wait line; any other failure stops the run.
   err=$(grep -v '^czekam\|^koniec czekania\|^blad czekania' "$ROOT/stderr" || [ $? -eq 1 ])  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in
@@ -73,7 +106,7 @@ merged() {
   done
   echo "$kept"
 }
-# tune EXPECTED COMMAND DEFAULTS [FLAG VALUE]...: ster tune COMMAND with
+# tune EXPECTED COMMAND DEFAULTS [FLAG VALUE]...: <program> tune COMMAND with
 # DEFAULTS, each flag given after them replacing its default.
 tune() {
   expected=$1
@@ -97,7 +130,7 @@ SFT="--model $MODEL --examples $ROOT/examples.json --output $ROOT/sft/adapter.sa
 DPO="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/dpo/adapter.safetensors --beta 0.1 $TRAIN"
 REWARD="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/reward/adapter.safetensors $TRAIN"
 BIPO="--model $MODEL --pairs $ROOT/pairs.json --output $ROOT/bipo/vector.json --layer 1 --strength 1 --beta 0.1 --epochs 1 --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-sequence 64 --batch-size 1 --seed 1"
-GRPO="--model $MODEL --prompts $ROOT/prompts.json --output $ROOT/grpo/adapter.safetensors --reward length --group 2 --turns 1 --iterations 1 --beta 0 --rank 2 --alpha 4 --targets query,value --layers all --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-new-tokens 2 --temperature 1 --top-p 1 --max-sequence 64 --seed 1"
+GRPO="--model $MODEL --prompts $ROOT/prompts.json --output $ROOT/grpo/adapter.safetensors --reward length --group 2 --turns 1 --rollout-batch 2 --kv-block-tokens 8 --kv-blocks 32 --iterations 1 --beta 0 --rank 2 --alpha 4 --targets query,value --layers all --learning-rate 0.001 --accumulation 1 --warmup-steps 0 --max-new-tokens 2 --temperature 1 --top-p 1 --max-sequence 64 --seed 1"
 
 # le64 N: N as eight little-endian bytes, the length that opens a
 # safetensors file.
@@ -117,6 +150,12 @@ safetensors() {
   length=$(printf '%s' "$2" | wc -c | tr -d ' ')
   { le64 "$length"; printf '%s' "$2"; cat "$3"; } >"$1"
 }
+# header FILE: the JSON header the safetensors FILE opens with, after the
+# eight little-endian length bytes this little-endian host reads as one.
+header() {
+  length=$(od -An -t u8 -N 8 "$1" | tr -d ' ')
+  dd if="$1" bs=1 skip=8 count="$length" 2>/dev/null
+}
 # floats OUT COUNT BYTES: COUNT f32 values, each the four bytes BYTES
 # (printf escapes, little-endian), written to OUT.
 floats() {
@@ -132,7 +171,7 @@ ZERO='\000\000\000\000'
 NAN='\000\000\300\177'
 HUGE='\377\377\177\177'
 
-# sft_adapter NAME [FLAG VALUE]...: a real adapter ster tune sft trains on
+# sft_adapter NAME [FLAG VALUE]...: a real adapter <program> tune sft trains on
 # the fixture, at $ROOT/NAME/adapter.safetensors with its sidecar beside it.
 sft_adapter() {
   name=$1

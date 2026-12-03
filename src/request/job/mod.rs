@@ -10,7 +10,7 @@ pub(super) enum JobOutcome {
     Completed(Value),
     Failed {
         document: Value,
-        refusal: anyhow::Error,
+        refusal: wisent_errors::Fault,
     },
 }
 
@@ -27,14 +27,14 @@ impl Job<'_> {
     /// on a log event and one failed result.
     pub(super) fn run<R, F, O>(&self, run: F) -> i32
     where
-        R: DeserializeOwned + Validate,
+        R: FromData + Validate,
         F: FnOnce(R) -> Result<O>,
         O: Into<JobOutcome>,
     {
         run_decoded_job(
             self.operation,
             self.body.len(),
-            serde_json::from_slice::<R>(request_document(self.body)),
+            dane::from_slice::<R>(request_document(self.body)),
             self.counts,
             run,
         )
@@ -52,7 +52,7 @@ pub(super) fn request_document(body: &[u8]) -> &[u8] {
 pub(super) fn run_decoded_job<R, F, O>(
     operation: &str,
     size: usize,
-    request: std::result::Result<R, serde_json::Error>,
+    request: std::result::Result<R, dane::Error>,
     counts: bool,
     run: F,
 ) -> i32
@@ -82,7 +82,7 @@ where
         }
         Ok(JobOutcome::Failed { document, refusal }) => failed(document, &refusal),
         Err(error) => {
-            let error = ster::failures::tensor::settle(error, &format!("ster request {operation}"));
+            let error = ster::failures::tensor::settle(error, &format!("{} request {operation}", ster::names::PROGRAM));
             failed(json!({"error": format!("{error:#}")}), &error)
         }
     }

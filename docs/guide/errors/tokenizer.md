@@ -10,7 +10,7 @@ is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/tokenizer.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->

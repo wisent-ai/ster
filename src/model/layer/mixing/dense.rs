@@ -1,11 +1,11 @@
 //! A dense feed-forward: its gate, up and down projections, the activation
 //! between them and the clamps and sparsity some families add.
 
-use candle_core::Tensor;
-use candle_nn::{Linear, VarBuilder};
-use candle_transformers::models::llama::Config;
+use tensory::Tensor;
+use neurony::{Linear, VarBuilder};
+use transformatory::models::llama::Config;
 
-use crate::lora::{Adapter, Adapters, Target};
+use crate::lora::{Adapters, Site, Target};
 
 use super::super::{
     Activation, Architecture, DenseClamp, FeedForwardKind, Route, attention::project,
@@ -18,9 +18,11 @@ pub(super) struct FeedForward {
     gate: Option<Linear>,
     up: Linear,
     down: Linear,
-    gate_adapter: Option<Adapter>,
-    up_adapter: Option<Adapter>,
-    down_adapter: Option<Adapter>,
+    /// Each projection's place and loaded adapter; a pass under a served
+    /// adapter set applies that set's adapter here instead.
+    gate_adapter: Site,
+    up_adapter: Site,
+    down_adapter: Site,
     activation: Activation,
     /// Falcon-H1's `mlp_multipliers`: on the gate before its activation,
     /// and on the output.
@@ -48,12 +50,12 @@ struct Xielu {
 }
 
 impl Xielu {
-    fn load(builder: VarBuilder<'_>) -> candle_core::Result<Self> {
-        let scalar = |name: &str| -> candle_core::Result<f64> {
+    fn load(builder: VarBuilder<'_>) -> tensory::Result<Self> {
+        let scalar = |name: &str| -> tensory::Result<f64> {
             let stored = builder.get_unchecked(name)?;
             let values = stored
                 .flatten_all()?
-                .to_dtype(candle_core::DType::F64)?
+                .to_dtype(tensory::DType::F64)?
                 .to_vec1::<f64>()?;
             match values.as_slice() {
                 [value] => Ok(*value),
@@ -72,7 +74,7 @@ impl Xielu {
 
     /// `alpha_p · x² + beta · x` above zero, and
     /// `(expm1(min(x, eps)) − x) · alpha_n + beta · x` elsewhere.
-    fn apply(&self, input: &Tensor) -> candle_core::Result<Tensor> {
+    fn apply(&self, input: &Tensor) -> tensory::Result<Tensor> {
         let linear = (input * self.beta)?;
         let positive = ((input.sqr()? * self.alpha_p)? + &linear)?;
         let negative =
@@ -90,7 +92,7 @@ impl FeedForward {
         architecture: &Architecture,
         layer: usize,
         adapters: &Adapters,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         // DeciLM states each layer's feed-forward width apart.
         let intermediate = match architecture
             .layer_plan(layer)
@@ -113,7 +115,7 @@ impl FeedForward {
             } else {
                 None
             };
-            let slice = |start: usize| -> candle_core::Result<Linear> {
+            let slice = |start: usize| -> tensory::Result<Linear> {
                 Ok(Linear::new(
                     weight.narrow(0, start, intermediate)?,
                     bias.as_ref()
@@ -148,9 +150,9 @@ impl FeedForward {
                 conv1d,
                 builder.pp(names.down),
             )?,
-            gate_adapter: adapters.get(layer, Target::Gate).cloned(),
-            up_adapter: adapters.get(layer, Target::Up).cloned(),
-            down_adapter: adapters.get(layer, Target::Down).cloned(),
+            gate_adapter: Site::at(adapters, layer, Target::Gate),
+            up_adapter: Site::at(adapters, layer, Target::Up),
+            down_adapter: Site::at(adapters, layer, Target::Down),
             activation: architecture.activation,
             scales: architecture.feed_forward_scales,
             xielu: if architecture.activation == Activation::Xielu {
@@ -174,11 +176,11 @@ impl FeedForward {
     /// backpropagate, so the feed-forward block is already differentiable as
     /// written — but a `Route`, because its projections are adapter sites
     /// like any other.
-    pub(super) fn forward(&self, hidden: &Tensor, route: Route) -> candle_core::Result<Tensor> {
-        let up = project(&self.up, self.up_adapter.as_ref(), hidden, route)?;
+    pub(super) fn forward(&self, hidden: &Tensor, route: Route) -> tensory::Result<Tensor> {
+        let up = project(&self.up, self.up_adapter.chosen().as_ref(), hidden, route)?;
         let inner = match &self.gate {
             Some(gate) => {
-                let gate = project(gate, self.gate_adapter.as_ref(), hidden, route)?;
+                let gate = project(gate, self.gate_adapter.chosen().as_ref(), hidden, route)?;
                 let gate = match self.scales {
                     Some((gate_scale, _)) => (gate * gate_scale)?,
                     None => gate,
@@ -197,14 +199,14 @@ impl FeedForward {
             }
             None => self.activate(&up)?,
         };
-        let output = project(&self.down, self.down_adapter.as_ref(), &inner, route)?;
+        let output = project(&self.down, self.down_adapter.chosen().as_ref(), &inner, route)?;
         match self.scales {
             Some((_, output_scale)) => output * output_scale,
             None => Ok(output),
         }
     }
 
-    fn activate(&self, input: &Tensor) -> candle_core::Result<Tensor> {
+    fn activate(&self, input: &Tensor) -> tensory::Result<Tensor> {
         match &self.xielu {
             Some(xielu) => xielu.apply(input),
             None => self.activation.apply(input),
@@ -214,15 +216,15 @@ impl FeedForward {
     /// Gemma 3n's Gaussian top-k (`Gemma3nTextMLP._gaussian_topk`):
     /// `relu(gate − mean − std · multiplier)` per position, the standard
     /// deviation taken over the whole width; the gate unchanged elsewhere.
-    fn sparse(&self, gate: Tensor) -> candle_core::Result<Tensor> {
+    fn sparse(&self, gate: Tensor) -> tensory::Result<Tensor> {
         let Some(multiplier) = self.sparsity else {
             return Ok(gate);
         };
-        let mean = gate.mean_keepdim(candle_core::D::Minus1)?;
+        let mean = gate.mean_keepdim(tensory::D::Minus1)?;
         let deviation = gate
             .broadcast_sub(&mean)?
             .sqr()?
-            .mean_keepdim(candle_core::D::Minus1)?
+            .mean_keepdim(tensory::D::Minus1)?
             .sqrt()?;
         gate.broadcast_sub(&(mean + (deviation * multiplier)?)?)?
             .relu()

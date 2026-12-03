@@ -1,7 +1,9 @@
 //! ERNIE 4.5, HunYuan, HY V3 and GPT-OSS.
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertLayout, Names, QueryKeyNorm, Scoring, SharedExpert, SharedForm, SwigluLimit,
@@ -152,7 +154,7 @@ pub(in crate::runtime::load::family) fn configure(
                         Unimplemented,
                         in raw,
                         ["use_cla", "use_mla"],
-                        "{} shares attention across layers (use_cla) or compresses it (use_mla); Ster implements HunYuan's own attention on every layer",
+                        "{} shares attention across layers (use_cla) or compresses it (use_mla); {NAME} implements HunYuan's own attention on every layer",
                         path.display()
                     );
                 }
@@ -198,7 +200,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

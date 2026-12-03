@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{model::checkpoint as causes, refuse};
 use crate::runtime::load::mistral::Layout;

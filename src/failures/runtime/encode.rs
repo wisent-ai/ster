@@ -56,6 +56,18 @@ pub static PIECE_UNKNOWN: Cause = Cause {
     test: "tests/runtime/encode.sh::a_text_the_tokenizer_refuses_is_refused",
 };
 
+pub static TOKEN_PAST_EMBEDDINGS: Cause = Cause {
+    id: "token-past-embeddings",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "encoding the {what}",
+    cause: "the tokenizer gives {token} the id {id}, past the model's embedding table of {rows} rows: the tokenizer.json is not the one this checkpoint was trained with",
+    observed: "{what}: {text}; {token} at position {position} is id {id}; the embedding table holds ids 0 to {last}",
+    remedy: "load the checkpoint with the tokenizer.json it was published with, or one whose ids stay below config.json's vocab_size of {rows}",
+    test: "tests/runtime/encode.sh::a_token_past_the_embedding_table_is_refused",
+};
+
 pub static SYSTEM_UNPLACEABLE: Cause = Cause {
     id: "system-unplaceable",
     code: Code::Config,
@@ -105,6 +117,7 @@ pub static ENCODE: Operation = Operation {
         &TOKENS_NONE,
         &TOKENIZER_FAILED,
         &PIECE_UNKNOWN,
+        &TOKEN_PAST_EMBEDDINGS,
         &SYSTEM_UNPLACEABLE,
         &CONVERSATION_UNTEMPLATED,
         &LABEL_UNSPELLED,

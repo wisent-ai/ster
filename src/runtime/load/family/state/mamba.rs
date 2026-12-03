@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertLayout, Names, ParameterNorm, Positions, StateSpaceSpec, StructuredSpec,
@@ -169,7 +171,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

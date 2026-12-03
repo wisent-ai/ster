@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
-use tokenizers::{
+use wisent_errors::Fallible as Result;
+use dane::Value;
+use tokenizery::{
     AddedToken, Tokenizer, pre_tokenizers::sequence::Sequence as PreTokenizerSequence,
 };
 
@@ -60,7 +60,7 @@ pub(super) fn tiktoken(
     reserved: usize,
     prefix: &[&str],
 ) -> Result<Tokenizer> {
-    use base64::Engine;
+    use baza64::Engine;
     const FORM: &str = "`base64 rank`";
     let text = vocabulary_text(path, FORM)?;
     let mut ranks: std::collections::HashMap<Vec<u8>, u32> = std::collections::HashMap::new();
@@ -75,7 +75,7 @@ pub(super) fn tiktoken(
             let characters = line.chars().count().to_string();
             return Err(row_refusal(&ROW_SPACELESS, row, line, &[("characters", &characters)]));
         };
-        let bytes = base64::engine::general_purpose::STANDARD
+        let bytes = baza64::engine::general_purpose::STANDARD
             .decode(token)
             .map_err(|error| {
                 let (token, error) = (format!("{token:?}"), error.to_string());
@@ -118,11 +118,11 @@ pub(super) fn tiktoken(
     }
     merges.sort_by_key(|(rank, _, _)| *rank);
     let merge_count = merges.len();
-    let vocabulary: tokenizers::models::bpe::Vocab = ranks
+    let vocabulary: tokenizery::models::bpe::Vocab = ranks
         .iter()
         .map(|(bytes, rank)| (spelled(bytes), *rank))
         .collect();
-    let model = tokenizers::models::bpe::BPE::builder()
+    let model = tokenizery::models::bpe::BPE::builder()
         .vocab_and_merges(
             vocabulary,
             merges
@@ -149,7 +149,7 @@ pub(super) fn tiktoken(
             )
         })?;
     let mut tokenizer = Tokenizer::new(model);
-    let byte_level = tokenizers::pre_tokenizers::byte_level::ByteLevel::new(false, true, false);
+    let byte_level = tokenizery::pre_tokenizers::byte_level::ByteLevel::new(false, true, false);
     tokenizer.with_pre_tokenizer(Some(PreTokenizerSequence::new(vec![
         class_split(pattern, path, ranks.len())?,
         byte_level.clone().into(),

@@ -1,14 +1,15 @@
 #!/bin/sh
-# Real test of how a steering artifact fails (`ster.steering.artifact`),
-# through `ster vector inspect` and `ster vector train`. One real artifact
+# Real test of how a steering artifact fails (`<program>.steering.artifact`),
+# through `<program> vector inspect` and `<program> vector train`. One real artifact
 # is trained on the four-layer fixture; each test writes a copy of it
 # through jq that is wrong in one way, or names a path that cannot be read
 # or written.
 #
-# Usage: tests/steering/artifact.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/steering/artifact.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/steering/artifact-$RUN"
@@ -16,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -32,8 +35,8 @@ run() {
   set -e
   # grep exits 1 when every line was a wait line; any other failure stops the run.
   err=$(grep -v '^czekam\|^koniec czekania\|^blad czekania' "$ROOT/stderr" || [ $? -eq 1 ])  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 said() {
   case "$err" in
@@ -88,7 +91,7 @@ a_file_that_is_not_an_artifact_is_refused() {
   ARTIFACT="$ROOT/nope.json"
   echo nope >"$ARTIFACT"
   inspect 1
-  said "Error: reading the steering artifact $ARTIFACT: it is not JSON, and the steering artifact is the JSON \`ster vector train\` or \`ster tune bipo\` writes: it is another kind of file, or one broken by hand; observed: path: $ARTIFACT (a file, 5 bytes, "
+  said "Error: reading the steering artifact $ARTIFACT: it is not JSON, and the steering artifact is the JSON \`$OWN_PROGRAM vector train\` or \`$OWN_PROGRAM tune bipo\` writes: it is another kind of file, or one broken by hand; observed: path: $ARTIFACT (a file, 5 bytes, "
   said "; the JSON reader stopped at line 1, column "
   passed a_file_that_is_not_an_artifact_is_refused
 }
@@ -96,14 +99,14 @@ a_file_that_is_not_an_artifact_is_refused() {
 an_artifact_of_another_schema_is_refused() {
   rewritten schema '.schema_version = 2'
   inspect 1
-  said "Error: checking the calm steering artifact: artifact schema 2 is unsupported; this Ster build reads schema 1"
+  said "Error: checking the calm steering artifact: artifact schema 2 is unsupported; this $OWN_NAME build reads schema 1"
   passed an_artifact_of_another_schema_is_refused
 }
 
 an_artifact_of_another_product_is_refused() {
   rewritten product '.product = "other"'
   inspect 1
-  said "Error: checking the calm steering artifact: the artifact belongs to product \"other\", not Ster"
+  said "Error: checking the calm steering artifact: the artifact belongs to product \"other\", not $OWN_NAME"
   passed an_artifact_of_another_product_is_refused
 }
 

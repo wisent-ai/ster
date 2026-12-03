@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
-use serde_json::Value;
+use dane::ToData;
+use dane::Value;
 use wisent_errors::Cause;
 
 use super::{amend, declared, refuse};
@@ -32,7 +32,7 @@ impl Rejection {
     }
 
     /// The refusal this rejection declares.
-    pub fn refusal(&self) -> anyhow::Error {
+    pub fn refusal(&self) -> wisent_errors::Fault {
         let values: Vec<(&str, &str)> =
             self.values.iter().map(|(name, value)| (*name, value.as_str())).collect();
         refuse(self.cause, &values)
@@ -42,7 +42,7 @@ impl Rejection {
 /// One refused row as a report lists it: the refusal as a reader meets it
 /// and its declared cause (`functionality`, `id`, `docs`, `code`, `exit`,
 /// `usage`, `retryable`, `remedy`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Refused {
     pub reason: String,
     pub cause: Value,
@@ -51,7 +51,7 @@ pub struct Refused {
 /// The rows refused so far: the first one's refusal and the count per cause.
 #[derive(Debug, Default)]
 pub struct Rejections {
-    first: Option<anyhow::Error>,
+    first: Option<wisent_errors::Fault>,
     counts: BTreeMap<&'static str, usize>,
 }
 
@@ -71,7 +71,7 @@ impl Rejections {
     /// The refusal of an import that kept no row: the first refused row's
     /// own refusal, `kept_none` (what keeping no row means) and the count of
     /// rows refused for each cause after it; `None` when no row was refused.
-    pub fn refusal(self, kept_none: &str, rows: usize) -> Option<anyhow::Error> {
+    pub fn refusal(self, kept_none: &str, rows: usize) -> Option<wisent_errors::Fault> {
         let counts: Vec<String> =
             self.counts.iter().map(|(cause, count)| format!("{cause} {count}")).collect();
         let first = self.first?;

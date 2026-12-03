@@ -1,14 +1,15 @@
 #!/bin/sh
-# Real test of how `ster model fixture create` fails (`ster.model.fixture`,
+# Real test of how `<program> model fixture create` fails (`<program>.model.fixture`,
 # docs/guide/models/fixtures.md): copies of the example declaration, config
 # and tokenizer declaration, each changed in one place with jq, under the
 # run's own HOME. Each refusal names its declared cause; nothing is written to
 # an output a refusal names, and an output that existed is left as it was.
 #
-# Usage: tests/models/fixture.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/models/fixture.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/models/fixture-$RUN"
@@ -16,6 +17,8 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 export HOME="$ROOT/home" HF_HOME="$ROOT/home/huggingface"
+mkdir -p "$HOME"
+export TMPDIR="$HOME"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
 
@@ -30,7 +33,7 @@ create() {
   status=$?
   set -e
   err=$(cat "$ROOT/stderr")
-  printf '$ ster model fixture create --from %s --output %s\nexit: %s\nstderr: %s\n\n' "$2" "$3" "$status" "$err" >>"$REPORT"
+  printf '$ '"${OWN_ID}"' model fixture create --from %s --output %s\nexit: %s\nstderr: %s\n\n' "$2" "$3" "$status" "$err" >>"$REPORT"
   [ "$status" -eq "$1" ] || fail "exited $status, expected $1: $err"
 }
 said() {
@@ -53,7 +56,7 @@ inputs() {
 
 inputs base
 create 0 "$FROM" "$ROOT/base/out"
-passed "the example declaration writes a checkpoint Ster loads"
+passed "the example declaration writes a checkpoint ${OWN_NAME} loads"
 
 an_input_that_does_not_exist_is_refused() {
   create 2 "$ROOT/nowhere.json" "$ROOT/missing-out"
@@ -101,7 +104,7 @@ a_config_of_another_family_is_refused() {
 a_feed_forward_bias_is_refused() {
   inputs mlp-bias '.' '.mlp_bias = true'
   create 1 "$FROM" "$DIR/out"
-  said "the config declares mlp_bias=true, but Ster's Llama consumer does not apply feed-forward biases; no checkpoint was written"
+  said "the config declares mlp_bias=true, but $OWN_NAME's Llama consumer does not apply feed-forward biases; no checkpoint was written"
   passed a_feed_forward_bias_is_refused
 }
 
@@ -162,6 +165,15 @@ a_verification_layer_past_the_model_is_refused() {
   passed a_verification_layer_past_the_model_is_refused
 }
 
+verification_layers_listed_out_of_order_are_all_read() {
+  inputs unordered '.verification.layers = [3, 1]'
+  create 0 "$FROM" "$DIR/out"
+  [ "$(jq -c .verification "$ROOT/stdout")" = '[{"layer":1,"width":64},{"layer":3,"width":64}]' ] \
+    || fail "verification of layers [3, 1] reported $(jq -c .verification "$ROOT/stdout")"
+  [ -f "$DIR/out/model.safetensors" ] || fail "the verified fixture left no $DIR/out/model.safetensors"
+  passed verification_layers_listed_out_of_order_are_all_read
+}
+
 a_tokenizer_the_library_does_not_read_is_refused() {
   inputs bad-tokenizer '.tokenizer = "tokenizer.json"'
   echo '{}' >"$DIR/tokenizer.json"
@@ -185,6 +197,17 @@ a_declared_tokenizer_past_the_vocabulary_is_refused() {
   passed a_declared_tokenizer_past_the_vocabulary_is_refused
 }
 
+# The example's own tokenizer.json with its vocabulary and added tokens
+# emptied, which the tokenizers library reads as a tokenizer of no token.
+an_empty_tokenizer_is_refused() {
+  inputs empty-tokenizer '.tokenizer = "tokenizer.json"'
+  jq '.model.vocab = {} | .added_tokens = []' "$ROOT/base/out/tokenizer.json" >"$DIR/tokenizer.json"
+  create 1 "$FROM" "$DIR/out"
+  said "Error: reading fixture tokenizer $DIR/tokenizer.json: it holds no token, so no text could be spelled for the checkpoint; observed: path: $DIR/tokenizer.json; tokens: 0; fix: name a tokenizer that holds the tokens of the verification prompt"
+  [ ! -e "$DIR/out" ] || fail "a refused fixture left $DIR/out"
+  passed an_empty_tokenizer_is_refused
+}
+
 a_width_past_the_host_is_refused() {
   inputs wide '.' '.head_dim = 4611686018427387904'
   create 1 "$FROM" "$DIR/out"
@@ -194,7 +217,7 @@ a_width_past_the_host_is_refused() {
 
 an_output_named_in_bytes_that_are_not_text_is_refused() {
   create 2 "$ROOT/base/fixture.json" "$(printf "$ROOT/out-\377")"
-  said "cannot be passed to Ster's UTF-8 checkpoint loader: its name holds bytes that are not UTF-8"
+  said "cannot be passed to $OWN_NAME's UTF-8 checkpoint loader: its name holds bytes that are not UTF-8"
   passed an_output_named_in_bytes_that_are_not_text_is_refused
 }
 
@@ -210,7 +233,7 @@ an_output_in_a_closed_directory_is_refused() {
   chmod 000 "$ROOT/closed"  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html
   create 1 "$ROOT/base/fixture.json" "$ROOT/closed/out"
   chmod 755 "$ROOT/closed"  # https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html
-  said "Ster cannot tell whether $ROOT/closed/out exists: this account may not look inside $ROOT/closed"
+  said "$OWN_NAME cannot tell whether $ROOT/closed/out exists: this account may not look inside $ROOT/closed"
   passed an_output_in_a_closed_directory_is_refused
 }
 
@@ -253,9 +276,11 @@ an_attention_bias_without_its_initialization_is_refused
 a_blank_verification_prompt_is_refused
 no_verification_layer_is_refused
 a_verification_layer_past_the_model_is_refused
+verification_layers_listed_out_of_order_are_all_read
 a_tokenizer_the_library_does_not_read_is_refused
 a_token_past_the_vocabulary_is_refused
 a_declared_tokenizer_past_the_vocabulary_is_refused
+an_empty_tokenizer_is_refused
 a_width_past_the_host_is_refused
 an_output_named_in_bytes_that_are_not_text_is_refused
 an_output_that_exists_is_refused

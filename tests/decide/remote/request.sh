@@ -1,15 +1,15 @@
 #!/bin/sh
-# Real test of how answering a decision request fails (`ster.decide.request`,
-# `ster.decide`) through the built binary: `ster decide` and `ster request
+# Real test of how answering a decision request fails (`<program>.decide.request`,
+# `<program>.decide`) through the built binary: `<program> decide` and `<program> request
 # decide` on the lettered fixture tests/decide/harness.sh writes.
 #
 # The fixture is checked to answer ok.json first. Each test then names a
 # missing, unreadable or broken document, or one whose state or questions
 # break a rule, and checks the declared sentence and exit status 1 (2 from
-# `ster request decide`, which refuses a request before anything runs);
+# `<program> request decide`, which refuses a request before anything runs);
 # every refusal of the document is made before the checkpoint loads.
 #
-# Usage: tests/decide/remote/request.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/decide/remote/request.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=request . "$(dirname "$0")/../harness.sh"
 
 run 0 $DECIDE --request "$ROOT/ok.json"
@@ -91,7 +91,7 @@ a_question_with_more_options_than_letters_is_refused() {
   INPUT="$ROOT/many-request.json" run 2 request decide
   printf '%s' "$out" | jq -e 'select(.type == "result") | .status == 2
     and (.json.error | contains("it offers 27 options"))' >/dev/null \
-    || fail "ster request decide did not refuse 27 options with status 2: $out"
+    || fail "${OWN_ID} request decide did not refuse 27 options with status 2: $out"
   passed a_question_with_more_options_than_letters_is_refused
 }
 

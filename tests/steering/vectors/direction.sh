@@ -1,11 +1,11 @@
 #!/bin/sh
-# Real test of how fitting a direction fails (`ster.vector.direction`),
-# through `ster vector train`: pairs whose two sides read alike leave a
+# Real test of how fitting a direction fails (`<program>.vector.direction`),
+# through `<program> vector train`: pairs whose two sides read alike leave a
 # direction of no length, and a fixture whose weights overflow at f16 reads
 # states that are not finite. Neither writes an artifact. The run's home and
 # fixture are tests/runtime/harness.sh's.
 #
-# Usage: tests/steering/vectors/direction.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/steering/vectors/direction.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=steering-direction . "$(dirname "$0")/../../runtime/harness.sh"
 unwritten() {
   [ ! -e "$ROOT/out.json" ] || fail "a refused run wrote $ROOT/out.json"

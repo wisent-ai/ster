@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::artifact::SteeringArtifact;
 use crate::failures::{refuse, workflow::compare as causes};

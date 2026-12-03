@@ -1,12 +1,12 @@
 #!/bin/sh
 # Real test of how compiling a tokenizer declaration fails
-# (`ster.tokenizer.declaration`) and how `ster model tokenizer create`
-# writes its output (`ster.tokenizer.create`), through the built binary.
+# (`<program>.tokenizer.declaration`) and how `<program> model tokenizer create`
+# writes its output (`<program>.tokenizer.create`), through the built binary.
 # Each test writes a copy of docs/examples/model/vocabulary.json through jq
 # that is wrong in one way, and checks the refusal and that no output was
 # left behind. The run's home is tests/runtime/harness.sh's.
 #
-# Usage: tests/models/declaration.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/models/declaration.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 AREA=models-declaration . "$(dirname "$0")/../runtime/harness.sh"
 # declared NAME JQ: the example declaration through JQ, compiled to
 # $ROOT/NAME.out, which must not exist afterwards.

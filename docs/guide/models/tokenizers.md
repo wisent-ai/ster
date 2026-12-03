@@ -108,7 +108,7 @@ separately, including failed request documents and native picker diagnostics.
 Provide candidate inputs in an ignored environment file:
 
 ```dotenv
-STER=<absolute candidate executable path>
+BINARY=<absolute candidate executable path>
 STER_TEST_SOURCE_REVISION=<full artifact source revision>
 STER_TEST_BINARY_SHA256=<artifact SHA-256 from the qualification build>
 STER_TEST_TOKENIZER_SPEC=<absolute tokenizer declaration path>

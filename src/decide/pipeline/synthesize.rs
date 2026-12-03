@@ -14,9 +14,9 @@ use std::{
     path::Path,
 };
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
+use dane::Value;
 
 use crate::{
     decide::{Example, ExampleSet, Question, Request, request::text_of},
@@ -29,7 +29,7 @@ use crate::{
 const ROLE: &str = "the decision schema";
 
 /// The questions a synthesized set asks: a request with no state.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, FromData, ToData)]
 pub struct Schema {
     /// What the states are: the domain the writer is told to write in, such
     /// as "a customer support message to an online shoe store".
@@ -40,7 +40,7 @@ pub struct Schema {
 impl Schema {
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path).map_err(|error| file::read::refusal(ROLE, path, &error))?;
-        let schema: Self = serde_json::from_slice(&bytes)
+        let schema: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(ROLE, causes::SCHEMA_FORM, path, &error))?;
         let shown = path.display().to_string();
         if schema.domain.trim().is_empty() {
@@ -59,6 +59,7 @@ impl Schema {
             state: Value::String("schema".to_owned()),
             model: None,
             questions: schema.questions.clone(),
+            images: Vec::new(),
         }
         .validate()?;
         Ok(schema)
@@ -71,10 +72,12 @@ pub struct SynthesizeOptions {
     pub per_option: usize,
     /// Extra attempts allowed per state before giving up on an option.
     pub retry_multiplier: usize,
-    /// Sampling temperature of the writer, as the caller stated it.
-    pub temperature: f64,
-    /// The writer's token budget for one state, as the caller stated it.
-    pub max_tokens: usize,
+    /// Sampling temperature of the writer, as the caller stated it; none,
+    /// the answering alternative's own.
+    pub temperature: Option<f64>,
+    /// The writer's token budget for one state, as the caller stated it;
+    /// none, the answering alternative's own.
+    pub max_tokens: Option<usize>,
 }
 
 impl SynthesizeOptions {
@@ -91,7 +94,7 @@ impl SynthesizeOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct SynthesizeReport {
     pub generator: String,
     pub domain: String,
@@ -101,9 +104,10 @@ pub struct SynthesizeReport {
     pub kept: usize,
     pub rejected_empty: usize,
     pub rejected_duplicates: usize,
-    /// The sampling the states were written with, as the caller stated it.
-    pub temperature: f64,
-    pub max_tokens: usize,
+    /// The sampling the states were written with, as the caller stated it
+    /// (null where the alternative's own applied).
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<usize>,
 }
 
 /// Writes `per_option` states for every option of every question through
@@ -155,6 +159,7 @@ pub fn synthesize(
                         state: Value::String(state),
                         model: None,
                         questions: BTreeMap::from([(id.clone(), question.clone())]),
+                        images: Vec::new(),
                     },
                     answers: BTreeMap::from([(id.clone(), answer)]),
                 });

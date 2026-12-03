@@ -1,8 +1,8 @@
 //! T5's learned scalar position bias, shared by all blocks in one stack.
 //! The encoder distinguishes both directions; the decoder only counts past keys.
 
-use anyhow::Result;
-use candle_core::{DType, Tensor};
+use wisent_errors::Fallible as Result;
+use tensory::{DType, Tensor};
 
 use crate::failures::model::{
     Unrunnable, settings,

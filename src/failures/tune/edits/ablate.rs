@@ -27,7 +27,7 @@ pub static DIRECTION_EMPTY: Cause = Cause {
     failed: "removing the direction at layer {layer} of {path}",
     cause: "the direction at layer {layer} has length {length}, so there is nothing to remove",
     observed: "length of layer {layer}: {length}",
-    remedy: "train the direction again with ster vector train; a direction of length zero says the pairs did not separate",
+    remedy: concat!("train the direction again with ", crate::own_program!(), " vector train; a direction of length zero says the pairs did not separate"),
     test: "tests/tuning/scales/rewrite.sh::a_direction_of_length_zero_is_refused",
 };
 
@@ -46,7 +46,7 @@ pub static WRITE_WIDTH: Cause = Cause {
 /// `ster vector ablate`: a direction removed from the weights.
 pub static ABLATE: Operation = Operation {
     id: "ster.tune.ablate",
-    entries: &["ster vector ablate", "ster request vector/ablate"],
+    entries: &[concat!(crate::own_program!(), " vector ablate"), concat!(crate::own_program!(), " request vector/ablate")],
     uses: &[&FIT, &WRITE],
     summary: "rewrite a checkpoint's attention-output and MLP-down projections so they no longer write a steering direction, and save it as a standalone checkpoint",
     docs: DOCS,

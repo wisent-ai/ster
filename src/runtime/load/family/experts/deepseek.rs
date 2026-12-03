@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{
     ExpertGroups, ExpertLayout, MixtureOfExperts, Scoring, SharedExpert, SharedForm,
@@ -86,7 +88,7 @@ pub(in crate::runtime::load::family) fn deepseek_experts(
             Unimplemented,
             in raw,
             ["scoring_func"],
-            "{} declares scoring_func {other:?}; Ster implements softmax and sigmoid expert scores",
+            "{} declares scoring_func {other:?}; {NAME} implements softmax and sigmoid expert scores",
             path.display()
         ),
     };
@@ -145,7 +147,7 @@ pub(in crate::runtime::load::family) fn deepseek_experts(
             Unimplemented,
             in raw,
             ["topk_method"],
-            "{} declares topk_method {other:?}; Ster implements greedy, group_limited_greedy and noaux_tc",
+            "{} declares topk_method {other:?}; {NAME} implements greedy, group_limited_greedy and noaux_tc",
             path.display()
         ),
     };

@@ -1,12 +1,13 @@
 //! OLMo 1, 2 and 3, OLMoE, FlexOlmo, OLMo Hybrid, SmolLM3, DBRX, EXAONE 4 and Apertus.
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, DeltaRuleForm, DeltaRuleSpec, ExpertLayout, FeedForwardKind, Names, NormKind,
     Positions, QkvLayout, QueryKeyNorm,
 };
+use crate::names::NAME;
 use crate::runtime::load::family::At;
 use crate::runtime::load::family::experts::experts;
 use crate::runtime::load::family::read::layers::{every_layer, fits, unrotated};
@@ -184,7 +185,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["moe_normalize_expert_weights"],
-                    "{} normalises expert weights by their {other}-norm; Ster implements the 1-norm (moe_normalize_expert_weights 1) or none",
+                    "{} normalises expert weights by their {other}-norm; {NAME} implements the 1-norm (moe_normalize_expert_weights 1) or none",
                     path.display()
                 ),
             };
@@ -230,7 +231,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

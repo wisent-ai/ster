@@ -2,7 +2,7 @@
 //! router beside them; the Qwen family also reads Transformers 5's stacked
 //! save of the same experts.
 
-use candle_nn::{Linear, VarBuilder, linear_no_bias};
+use neurony::{Linear, VarBuilder, linear_no_bias};
 
 use crate::model::{ExpertLayout, MixtureOfExperts};
 
@@ -16,7 +16,7 @@ pub(super) fn mixtral(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let block = if spec.layout == ExpertLayout::Lfm2 {
         builder.pp("feed_forward")
     } else {
@@ -33,7 +33,7 @@ pub(super) fn mixtral(
                 block.pp("experts").pp(expert.to_string()),
             )
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     Ok((linear_no_bias(hidden, spec.count, block.pp("gate"))?, experts))
 }
 
@@ -60,7 +60,7 @@ pub(super) fn qwen(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let (block, router) = qwen_block(builder, spec.layout);
     let gate = match spec.layout {
@@ -84,7 +84,7 @@ pub(super) fn qwen(
             .map(|expert| {
                 Expert::load(width, intermediate, gate, names, stacked.pp(expert.to_string()))
             })
-            .collect::<candle_core::Result<Vec<_>>>()?
+            .collect::<tensory::Result<Vec<_>>>()?
     };
     let router = linear_no_bias(hidden, count + spec.identity_experts, block.pp(router))?;
     Ok((router, experts))
@@ -96,10 +96,10 @@ pub(super) fn mova(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let block = builder.pp("self_attn");
     let experts = (0..spec.count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             Ok(Expert {
                 gate: None,
                 up: linear_no_bias(
@@ -110,6 +110,6 @@ pub(super) fn mova(
                 down: None,
             })
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     Ok((linear_no_bias(hidden, spec.count, block.pp("v_router"))?, experts))
 }

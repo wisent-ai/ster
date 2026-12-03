@@ -16,8 +16,8 @@
 
 mod inputs;
 
-use candle_core::{D, DType, IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{D, DType, IndexOp, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use crate::model::{Cache, DeltaRuleForm, DeltaRuleSpec};
 
@@ -59,7 +59,7 @@ impl DeltaRule {
         hidden: usize,
         eps: f64,
         spec: DeltaRuleSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let DeltaRuleSpec {
             value_heads,
             value_dim,
@@ -112,7 +112,7 @@ impl DeltaRule {
         hidden: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let DeltaRuleSpec {
             key_heads,
@@ -154,17 +154,17 @@ impl DeltaRule {
             None,
             kernel,
         )?;
-        let mixed = candle_nn::ops::silu(&convolved)?
+        let mixed = neurony::ops::silu(&convolved)?
             .transpose(1, 2)?
             .contiguous()?;
         let keys = key_heads * key_dim;
         // Each key head's query and key serve its `shared` value heads.
-        let by_value_head = |flat: Tensor| -> candle_core::Result<Tensor> {
+        let by_value_head = |flat: Tensor| -> tensory::Result<Tensor> {
             flat.reshape((batch, sequence, key_heads, 1, key_dim))?
                 .broadcast_as((batch, sequence, key_heads, shared, key_dim))?
                 .reshape((batch, sequence, value_heads, key_dim))
         };
-        let l2 = |vectors: Tensor| -> candle_core::Result<Tensor> {
+        let l2 = |vectors: Tensor| -> tensory::Result<Tensor> {
             let length = (vectors.sqr()?.sum_keepdim(D::Minus1)? + L2_NORM_EPS)?.sqrt()?;
             vectors.broadcast_div(&length)
         };
@@ -235,7 +235,7 @@ impl DeltaRule {
         let gate = gate.to_dtype(DType::F32)?;
         let gate = match form {
             DeltaRuleForm::Qwen3Next | DeltaRuleForm::Qwen35 | DeltaRuleForm::OlmoHybrid => {
-                candle_nn::ops::silu(&gate)?
+                neurony::ops::silu(&gate)?
             }
             DeltaRuleForm::Kimi | DeltaRuleForm::Ling => (gate.neg()?.exp()? + 1.0)?.recip()?,
         };
