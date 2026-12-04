@@ -3,8 +3,8 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use ster::{
     ChatChoice, Precision,
@@ -19,12 +19,12 @@ mod sets;
 
 pub(in crate::request) use sets::{PairsImportRequest, PairsMergeRequest};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct WorkspaceImportPairsRequest {
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) source: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) name: Option<String>,
 }
 
@@ -35,14 +35,14 @@ impl Validate for WorkspaceImportPairsRequest {
             "workspace import",
             "source",
             "the path of the pair set to import",
-            "the SOURCE argument of `ster workspace import`",
+            concat!("the SOURCE argument of `", ster::own_program!(), " workspace import`"),
         )
     }
 }
 
 /// `workspace/show`: no fields; the answer is `ster workspace show`'s.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(deny_unknown_fields)]
 pub(in crate::request) struct WorkspaceShowRequest {}
 
 impl Validate for WorkspaceShowRequest {
@@ -53,10 +53,10 @@ impl Validate for WorkspaceShowRequest {
 
 /// `workspace/select` and `workspace/remove`: one imported set by its
 /// workspace name.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct WorkspacePairSetRequest {
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) id: String,
 }
 
@@ -67,15 +67,15 @@ impl Validate for WorkspacePairSetRequest {
             "workspace pair-set",
             "id",
             "the set's workspace name, as workspace/show lists it",
-            "the ID argument of `ster workspace select` and `ster workspace remove`",
+            concat!("the ID argument of `", ster::own_program!(), " workspace select` and `", ster::own_program!(), " workspace remove`"),
         )
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsInspectRequest {
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) pairs: String,
     /// The deduplication and balance settings are the caller's; Ster assumes
     /// none, and a body without one is refused by name.
@@ -101,23 +101,23 @@ impl Validate for PairsInspectRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSaveEntry {
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) positive: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) negative: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSaveRequest {
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) path: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) trait_name: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) entries: Vec<PairsSaveEntry>,
 }
 
@@ -128,7 +128,7 @@ impl Validate for PairsSaveRequest {
             "pairs save",
             "path",
             "the path the pair set is written to",
-            "`ster pairs add`'s --pairs",
+            concat!("`", ster::own_program!(), " pairs add`'s --pairs"),
         )?;
         if self.entries.is_empty() {
             return Err(too_few(
@@ -137,44 +137,44 @@ impl Validate for PairsSaveRequest {
                 "pair",
                 1,
                 self.entries.len(),
-                "`ster pairs add`'s --positive and --negative",
+                concat!("`", ster::own_program!(), " pairs add`'s --positive and --negative"),
             ));
         }
         Ok(())
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSynthesizeRequest {
     /// Which model writes the pairs: local or brama. The model, revision and
     /// device below belong to the local route only; a brama body omits them.
     /// Neither route is assumed: a body without one is refused.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) generator: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) generator_model: Option<String>,
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default, rename = "trait")]
+    #[data(default, rename = "trait")]
     pub(in crate::request) trait_description: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) trait_name: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) opposite: Option<String>,
     /// The dtype the local generator's base weights are mapped at. Ignored by
     /// the `brama` route, which loads no weights.
-    #[serde(default = "default_precision")]
+    #[data(default = "default_precision")]
     pub(in crate::request) precision: Precision,
     /// `auto` asks the local generator through the model's own chat template
     /// when it publishes one. Ignored by the `brama` route, which is already
     /// a chat API.
-    #[serde(default = "default_chat_template")]
+    #[data(default = "default_chat_template")]
     pub(in crate::request) chat_template: ChatChoice,
     /// Above zero; serde refuses a zero, and a body without one is refused in `validate`.
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) count: Option<NonZeroUsize>,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) output: String,
     /// Every sampling and filtering number below is the caller's; Ster
     /// assumes none, and a body without one is refused by name.

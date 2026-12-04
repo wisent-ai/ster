@@ -1,6 +1,8 @@
 //! Falcon-H1 and LFM2.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Architecture, ExpertLayout, Names, ParallelScan, ParameterNorm, QueryKeyNorm, Scoring,
@@ -55,7 +57,7 @@ pub(in crate::runtime::load::family) fn configure(
                         "mamba_proj_bias",
                         "projectors_bias",
                     ],
-                    "{} declares attn_layer_indices, mamba_use_mlp false, mamba_norm_before_gate, or a projectors_bias unlike mamba_proj_bias; Ster implements Falcon-H1 with attention, a scan and a feed-forward on every layer, the gate before the norm, and one bias setting for the scan's projections",
+                    "{} declares attn_layer_indices, mamba_use_mlp false, mamba_norm_before_gate, or a projectors_bias unlike mamba_proj_bias; {NAME} implements Falcon-H1 with attention, a scan and a feed-forward on every layer, the gate before the norm, and one bias setting for the scan's projections",
                     path.display()
                 );
             }
@@ -197,7 +199,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use wisent_errors::{Cause, Operation};
 
 use super::{DOCS, FAILURE_EXIT, operations};
@@ -18,7 +18,7 @@ pub struct Declared {
     pub cause: &'static Cause,
     pub(super) sentence: String,
     pub(super) fix: String,
-    pub(super) underneath: Option<anyhow::Error>,
+    pub(super) underneath: Option<wisent_errors::Fault>,
 }
 
 impl fmt::Display for Declared {
@@ -36,7 +36,7 @@ impl Declared {
     }
 
     /// The error this refusal declares, when it declares one.
-    pub fn underneath(&self) -> Option<&anyhow::Error> {
+    pub fn underneath(&self) -> Option<&wisent_errors::Fault> {
         self.underneath.as_ref()
     }
 

@@ -14,6 +14,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { own as product } from '../support/names.mjs';
+
 function required(name) {
   const value = process.env[name]?.trim();
   if (!value) {
@@ -62,10 +64,10 @@ const answer = (result) => {
 const broken = [];
 try {
   const walkthrough = ster(['onboarding']);
-  for (const title of ['Bring your existing pair set into Ster', 'Validate first, preserve what is there', 'Import the data you want to use']) {
+  for (const title of [`Bring your existing pair set into ${product.name}`, 'Validate first, preserve what is there', 'Import the data you want to use']) {
     if (!walkthrough.stdout.includes(title)) broken.push(`onboarding does not show "${title}"`);
   }
-  if (!walkthrough.stdout.includes('ster onboarding --import-pairs')) broken.push('onboarding does not name the import command');
+  if (!walkthrough.stdout.includes(`${product.program} onboarding --import-pairs`)) broken.push('onboarding does not name the import command');
   if (ster(['onboarding']).stdout.includes('already complete')) broken.push('showing the walkthrough completed first use');
 
   const rejected = ster(['onboarding', '--import-pairs', malformed]);
@@ -95,4 +97,4 @@ if (broken.length > 0) {
   // https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
   process.exit(1);
 }
-process.stdout.write('Ster first use completed only when a real pair set was imported and made active\n');
+process.stdout.write(`${product.name} first use completed only when a real pair set was imported and made active\n`);

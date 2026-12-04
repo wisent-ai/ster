@@ -62,7 +62,7 @@ Provide the candidate inputs in an environment file under the ignored build
 directory:
 
 ```dotenv
-STER=<absolute path to the candidate ster executable>
+BINARY=<absolute path to the candidate ster executable>
 STER_TEST_SOURCE_REVISION=<full source revision of that artifact>
 STER_TEST_BINARY_SHA256=<artifact SHA-256 from the qualification build>
 STER_TEST_PAIRS=<absolute path to canonical pairs with an explicit trait_name>

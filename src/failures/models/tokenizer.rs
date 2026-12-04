@@ -121,7 +121,7 @@ pub static ADDED_TOKEN_BLANK: Cause = Cause {
     exit: None,
     failed: CHECKING,
     cause: "tokenizer declaration {path} has empty addedTokens content at position {position}, and an empty token is no word to read",
-    observed: "addedTokens[{position}].content: \"\"; addedTokens: {count}",
+    observed: "addedTokens[{position}].content: \"\"; addedTokens: {added}",
     remedy: "give addedTokens[{position}] its content, or remove it",
     test: "tests/models/declaration.sh::a_blank_added_token_is_refused",
 };
@@ -264,7 +264,7 @@ pub static READBACK_DIFFERS: Cause = Cause {
 /// `ster model tokenizer create`: a declaration compiled and written.
 pub static CREATE: Operation = Operation {
     id: "ster.tokenizer.create",
-    entries: &["ster model tokenizer create", "ster request model/tokenizer/create"],
+    entries: &[concat!(crate::own_program!(), " model tokenizer create"), concat!(crate::own_program!(), " request model/tokenizer/create")],
     uses: &[&DECLARATION, &FILE],
     summary: "compile the declaration, write it to a new file, read the file back and prove the saved tokenizer; a refused run removes only the file it created",
     docs: DOCS,

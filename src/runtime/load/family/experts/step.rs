@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{ExpertLayout, MixtureOfExperts, SharedExpert, SharedForm, SwigluLimit};
 use crate::runtime::load::family::experts::experts;
@@ -105,7 +107,7 @@ pub(in crate::runtime::load::family) fn step_limits(
             Unimplemented,
             in raw,
             [shared_key],
-            "{} clamps the dense feed-forward of layer {layer} ({shared_key}); Ster clamps expert feed-forwards only",
+            "{} clamps the dense feed-forward of layer {layer} ({shared_key}); {NAME} clamps expert feed-forwards only",
             path.display()
         );
     }

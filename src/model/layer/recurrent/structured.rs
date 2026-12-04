@@ -13,8 +13,8 @@
 //! The decode state is the convolution's last `conv_kernel - 1` inputs and
 //! the scan state, kept in the cache's recurrent-state slot for the layer.
 
-use candle_core::{D, DType, IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder};
+use tensory::{D, DType, IndexOp, Tensor};
+use neurony::{Linear, Module, VarBuilder};
 
 use crate::model::{Cache, StateSpaceSpec, StructuredSpec};
 
@@ -55,7 +55,7 @@ impl Structured {
         eps: f64,
         spec: &StateSpaceSpec,
         heads: StructuredSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let StateSpaceSpec {
             inner,
             state,
@@ -67,7 +67,7 @@ impl Structured {
         let channels = inner + 2 * heads.groups * state;
         let projected = inner + channels + heads.heads;
         let convolution = builder.pp("conv1d");
-        let f32_vector = |name: &str| -> candle_core::Result<Tensor> {
+        let f32_vector = |name: &str| -> tensory::Result<Tensor> {
             builder.get(heads.heads, name)?.to_dtype(DType::F32)
         };
         Ok(Self {
@@ -132,7 +132,7 @@ impl Structured {
         hidden: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let StateSpaceSpec {
             inner,
@@ -187,7 +187,7 @@ impl Structured {
             self.convolution_bias.as_ref(),
             kernel,
         )?;
-        let mixed = candle_nn::ops::silu(&convolved)?
+        let mixed = neurony::ops::silu(&convolved)?
             .transpose(1, 2)?
             .contiguous()?;
         let stream = mixed.narrow(2, 0, inner)?;
@@ -206,7 +206,7 @@ impl Structured {
 
         // Each head reads its group's `B` and `C`.
         let per_group = heads / groups;
-        let by_head = |matrix: Tensor| -> candle_core::Result<Tensor> {
+        let by_head = |matrix: Tensor| -> tensory::Result<Tensor> {
             matrix
                 .reshape((batch, groups, 1, state))?
                 .broadcast_as((batch, groups, per_group, state))?
@@ -242,7 +242,7 @@ impl Structured {
         // SiLU of the gate, then (unless the family has none) an RMS norm
         // over each group's share of the inner width, scaled by the stored
         // weight.
-        let gated = (scanned * candle_nn::ops::silu(&gate.to_dtype(DType::F32)?)?)?;
+        let gated = (scanned * neurony::ops::silu(&gate.to_dtype(DType::F32)?)?)?;
         let Some(norm) = &self.norm else {
             return self.output.forward(&gated.to_dtype(dtype)?);
         };

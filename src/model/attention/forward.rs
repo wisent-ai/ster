@@ -2,8 +2,8 @@
 //! rotation and cache, the sparse indexers' masks, and the gates on its
 //! output.
 
-use candle_core::{DType, Tensor};
-use candle_nn::Module;
+use tensory::{DType, Tensor};
+use neurony::Module;
 
 use crate::failures::{model::decoder::KEYS_UNSHARED, refuse_candle};
 
@@ -38,7 +38,7 @@ impl Attention {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (_, sequence, _) = hidden.dims3()?;
         let (query, key_value, indexed) = self.query_key_value(hidden, mode)?;
         let angles = self.angles(cache, index_pos, sequence)?;
@@ -56,7 +56,7 @@ impl Attention {
         )?;
         let mask = sparse.as_ref().or(mask);
         let output = self.mixed(&query, key, value, mask, index_pos, layer, cache, mode)?;
-        self.gated_output(output, hidden, mode)
+        self.gated_output(output, hidden, layer, cache, mode)
     }
 
     /// The query, `[batch, sequence, heads, head_dim]`, where this call's
@@ -66,37 +66,37 @@ impl Attention {
         &'a self,
         hidden: &Tensor,
         mode: Mode,
-    ) -> candle_core::Result<(Tensor, KeyValue, Option<Indexed<'a>>)> {
+    ) -> tensory::Result<(Tensor, KeyValue, Option<Indexed<'a>>)> {
         let (batch, sequence, _) = hidden.dims3()?;
         let (query, key, value) = match &self.projections {
             Projections::Standard { query, key, value } => {
                 let query = match &self.query_bottleneck {
                     Some((down, norm)) => {
                         let narrowed = norm.forward(&down.forward(hidden)?, mode.pass)?;
-                        project(query, self.query_adapter.as_ref(), &narrowed, mode.route)?
+                        project(query, self.query_adapter.chosen().as_ref(), &narrowed, mode.route)?
                     }
-                    None => project(query, self.query_adapter.as_ref(), hidden, mode.route)?,
+                    None => project(query, self.query_adapter.chosen().as_ref(), hidden, mode.route)?,
                 };
-                let key = project(key, self.key_adapter.as_ref(), hidden, mode.route)?;
+                let key = project(key, self.key_adapter.chosen().as_ref(), hidden, mode.route)?;
                 // Gemma 4's full-attention layers under `attention_k_eq_v`
                 // take the value from the key projection, before any norm;
                 // K2-Horizon's routed layers from their value experts.
                 let value = match (value, &self.value_experts) {
                     (Some(value), _) => {
-                        project(value, self.value_adapter.as_ref(), hidden, mode.route)?
+                        project(value, self.value_adapter.chosen().as_ref(), hidden, mode.route)?
                     }
-                    (None, Some(experts)) => experts.forward(hidden)?,
+                    (None, Some(experts)) => experts.forward(hidden, mode.route)?,
                     (None, None) => key.clone(),
                 };
                 (query, key, value)
             }
             Projections::Latent(latent) => {
                 let (query, key, value, indexed) =
-                    latent.forward(hidden, self.heads, self.query_adapter.as_ref(), mode)?;
+                    latent.forward(hidden, self.heads, self.query_adapter.chosen().as_ref(), mode)?;
                 return Ok((query, KeyValue::Own(key, value), indexed));
             }
             Projections::QueryOnly { query, source } => {
-                let query = project(query, self.query_adapter.as_ref(), hidden, mode.route)?
+                let query = project(query, self.query_adapter.chosen().as_ref(), hidden, mode.route)?
                     .reshape((batch, sequence, self.heads, self.head_dim))?;
                 return Ok((query, KeyValue::Shared(*source), None));
             }
@@ -158,7 +158,7 @@ impl Attention {
         cache: &Cache,
         index_pos: usize,
         sequence: usize,
-    ) -> candle_core::Result<Option<Angles>> {
+    ) -> tensory::Result<Option<Angles>> {
         let table = match self.rotary {
             Rotary::Global => match &cache.long {
                 Some((long, original)) if index_pos + sequence > *original => Some(long),
@@ -181,7 +181,7 @@ impl Attention {
         index_pos: usize,
         weights: DType,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (_, sequence, _, _) = query.dims4()?;
         let query = if self.norm_before_rotary() {
             optional_norm(self.query_norm.as_ref(), query, mode.pass)?
@@ -237,7 +237,7 @@ impl Attention {
         layer: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<(Tensor, Tensor)> {
+    ) -> tensory::Result<(Tensor, Tensor)> {
         let (key, value) = match key_value {
             KeyValue::Own(key, value) => (key, value),
             KeyValue::Shared(source) => return shared(cache, layer, source),
@@ -281,7 +281,7 @@ pub(super) fn shared(
     cache: &Cache,
     layer: usize,
     source: usize,
-) -> candle_core::Result<(Tensor, Tensor)> {
+) -> tensory::Result<(Tensor, Tensor)> {
     cache.shared[source].clone().ok_or_else(|| {
         refuse_candle(
             &KEYS_UNSHARED,

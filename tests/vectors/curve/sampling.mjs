@@ -3,15 +3,16 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, nativeDocument, nativeInteger } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX, ID } from "../../support/names.mjs";
 
 await qualify('vectors/curve', async run => {
     const { model, config } = await createCheckpoint(run, 'model');
-    const pairs = realpathSync(run.input('STER_TEST_PAIRS'));
+    const pairs = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_PAIRS`));
     const pairBytes = readFileSync(pairs);
     const pairSet = JSON.parse(pairBytes);
-    const holdout = nativeDocument(run.input('STER_TEST_HOLDOUT'), 'STER_TEST_HOLDOUT');
-    const sizes = nativeDocument(run.input('STER_TEST_CURVE_SIZES'), 'STER_TEST_CURVE_SIZES');
-    const method = run.input('STER_TEST_CURVE_METHOD');
+    const holdout = nativeDocument(run.input(`${ENVIRONMENT_PREFIX}TEST_HOLDOUT`), `${ENVIRONMENT_PREFIX}TEST_HOLDOUT`);
+    const sizes = nativeDocument(run.input(`${ENVIRONMENT_PREFIX}TEST_CURVE_SIZES`), `${ENVIRONMENT_PREFIX}TEST_CURVE_SIZES`);
+    const method = run.input(`${ENVIRONMENT_PREFIX}TEST_CURVE_METHOD`);
     assert.ok(JSON.isRawJSON(holdout), 'the holdout must be a caller-declared native number');
     assert.ok(Array.isArray(sizes) && sizes.every(JSON.isRawJSON), 'sizes must be a caller-declared JSON array of native integers');
     const numericSizes = sizes.map(size => Number(size.rawJSON));
@@ -46,7 +47,7 @@ await qualify('vectors/curve', async run => {
     writeFileSync(heldPath, JSON.stringify({ ...pairSet, pairs: pairSet.pairs.slice(fitCount) }));
     for (const size of new Set(numericSizes)) {
         const fitting = join(run.fixture, `fit-${size}.pairs.json`);
-        const artifact = join(run.fixture, `fit-${size}.ster.json`);
+        const artifact = join(run.fixture, `fit-${size}.${ID}.json`);
         // The first prefix starts at the array origin, not an experimental preset:
         // https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.slice
         writeFileSync(fitting, JSON.stringify({ ...pairSet, pairs: pairSet.pairs.slice(0, size) }));
@@ -73,7 +74,7 @@ await qualify('vectors/curve', async run => {
     await run.cli([...common, '--holdout', holdout.rawJSON, '--sizes', allPairs.rawJSON], FAILURE);
     await run.api('vector/curve', { ...request, sizes: [allPairs] }, FAILURE);
     // Exact excluded fraction endpoints in the native split contract:
-    // https://github.com/wisent-ai/ster/blob/main/src/workflow/optimize.rs
+    // the product's repository, src/workflow/measuring/optimize.rs
     for (const boundary of [0, 1]) {
         await run.cli([...common, '--holdout', String(boundary), ...sizeFlags], FAILURE);
         await run.api('vector/curve', { ...request, holdout: nativeInteger(String(boundary)) }, FAILURE);

@@ -2,7 +2,7 @@
 //! each, DeepSeek's latent bottlenecks, or row slices of one fused matrix in
 //! a family's own layout.
 
-use candle_nn::{Linear, VarBuilder};
+use neurony::{Linear, VarBuilder};
 
 use super::super::super::{
     Architecture, QkvLayout,
@@ -22,7 +22,7 @@ pub(super) fn projections(
     input: usize,
     shape: Shape,
     value_from_experts: bool,
-) -> candle_core::Result<(Projections, Option<Linear>)> {
+) -> tensory::Result<(Projections, Option<Linear>)> {
     let names = architecture.names;
     let bias = architecture.query_key_value_bias;
     let conv1d = architecture.conv1d;
@@ -126,7 +126,7 @@ fn gated_query(
     architecture: &Architecture,
     input: usize,
     shape: Shape,
-) -> candle_core::Result<(Linear, Linear, Linear, Linear)> {
+) -> tensory::Result<(Linear, Linear, Linear, Linear)> {
     let names = architecture.names;
     let bias = architecture.query_key_value_bias;
     let conv1d = architecture.conv1d;
@@ -146,7 +146,7 @@ fn gated_query(
     } else {
         None
     };
-    let part = |slot: usize| -> candle_core::Result<Linear> {
+    let part = |slot: usize| -> tensory::Result<Linear> {
         Ok(Linear::new(
             weight
                 .narrow(1, slot, 1)?
@@ -176,7 +176,7 @@ fn stacked(
     architecture: &Architecture,
     input: usize,
     shape: Shape,
-) -> candle_core::Result<(Linear, Linear, Linear)> {
+) -> tensory::Result<(Linear, Linear, Linear)> {
     let Shape {
         heads,
         query_width,
@@ -202,7 +202,7 @@ fn stacked(
     } else {
         None
     };
-    let slice = |start: usize, width: usize| -> candle_core::Result<Linear> {
+    let slice = |start: usize, width: usize| -> tensory::Result<Linear> {
         Ok(Linear::new(
             weight.narrow(0, gate_width + start, width)?,
             bias.as_ref()

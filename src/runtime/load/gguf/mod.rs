@@ -22,9 +22,9 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use anyhow::Result;
-use candle_core::{DType, Device, Shape, Tensor, quantized::gguf_file};
-use candle_nn::{Init, var_builder::SimpleBackend};
+use wisent_errors::Fallible as Result;
+use tensory::{DType, Device, Shape, Tensor, quantized::gguf_file};
+use neurony::{Init, var_builder::SimpleBackend};
 
 use crate::failures::{
     file,
@@ -70,10 +70,10 @@ impl GgufWeights {
     /// file does not list is Candle's `CannotFindTensor`, which the load
     /// refuses as weights that do not fit, naming it; one it lists and
     /// cannot read is the file unreadable.
-    fn load(&self, name: &str, device: &Device) -> candle_core::Result<Tensor> {
+    fn load(&self, name: &str, device: &Device) -> tensory::Result<Tensor> {
         let stored = stored_name(name);
         if !self.content.tensor_infos.contains_key(&stored) {
-            return Err(candle_core::Error::CannotFindTensor { path: stored }.bt());
+            return Err(tensory::Error::CannotFindTensor { path: stored }.bt());
         }
         // A read seeks to the tensor's own offset before it reads, so a
         // reader another thread left mid-read by panicking is whole again.
@@ -105,7 +105,7 @@ impl SimpleBackend for GgufWeights {
         _: Init,
         dtype: DType,
         device: &Device,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let tensor = self.load(name, device)?;
         if tensor.shape() != &shape {
             return Err(crate::model::misshapen(&stored_name(name), shape, tensor.shape()));
@@ -118,7 +118,7 @@ impl SimpleBackend for GgufWeights {
         name: &str,
         dtype: DType,
         device: &Device,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         self.load(name, device)?.to_dtype(dtype)
     }
 

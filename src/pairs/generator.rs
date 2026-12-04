@@ -1,6 +1,6 @@
 //! Which model writes the pair text, and the one call each candidate costs.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::runtime::{GenerationOptions, Runtime};
 
@@ -55,8 +55,8 @@ impl Generator<'_> {
             }
             Self::Inference(writer) => writer.complete(
                 prompt,
-                options.generation.max_new_tokens,
-                options.generation.temperature,
+                Some(options.generation.max_new_tokens),
+                Some(options.generation.temperature),
             )?,
         };
         Ok(text.trim().to_owned())

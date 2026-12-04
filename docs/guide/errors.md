@@ -38,6 +38,7 @@ its report on both surfaces.
 | Page | Functionalities |
 |---|---|
 | [errors/catalogue.md](errors/catalogue.md) | `ster.errors` |
+| [errors/cert.md](errors/cert.md) | `ster.cert.emit`, `.verify`, `.clamp` |
 | [errors/chat.md](errors/chat.md) | `ster.chat.template` |
 | [errors/decide.md](errors/decide.md) | `ster.decide.request`, `ster.decide` |
 | [errors/decide-calibration.md](errors/decide-calibration.md) | `ster.decide.calibration`, `.examples`, `.calibrate` |
@@ -50,29 +51,28 @@ its report on both surfaces.
 | [errors/model-fixture.md](errors/model-fixture.md) | `ster.model.fixture` |
 | [errors/model-load.md](errors/model-load.md) | `ster.model.tokenizer`, `ster.model.load`, `ster.model.adapters` |
 | [errors/onboarding.md](errors/onboarding.md) | `ster.onboarding` |
-| [errors/pairs.md](errors/pairs.md) | `ster.pairs.file`, `.index`, `.side`, `.add`, `.remove`, `.edit`, `.save`, `.merge`, `.dedupe`, `.inspect` |
-| [errors/pairs-import.md](errors/pairs-import.md) | `ster.pairs.import`, `.import.rows` |
+| [errors/pairs.md](errors/pairs.md) | `ster.pairs.file`, `.index`, `.side`, `.add`, `.remove`, `.edit`, `.save`, `.merge`, `.output`, `.split`, `.sample`, `.dedupe`, `.inspect` |
+| [errors/pairs-import.md](errors/pairs-import.md) | `ster.pairs.import`, `.import.rows`, `.import.fields` |
 | [errors/pairs-export.md](errors/pairs-export.md) | `ster.pairs.export` |
 | [errors/pairs-synthesize.md](errors/pairs-synthesize.md) | `ster.pairs.synthesize` |
 | [errors/request.md](errors/request.md) | `ster.request` |
-| [errors/runtime.md](errors/runtime.md) | `ster.runtime.device`, `.encode`, `.layers`, `.steer`, `.generate`; `ster.generate` |
+| [errors/runtime.md](errors/runtime.md) | `ster.runtime.device`, `.encode`, `.layers`, `.steer`, `.generate`, `.vectors`; `ster.generate` |
 | [errors/sources.md](errors/sources.md) | `ster.sources` |
 | [errors/steering.md](errors/steering.md) | `ster.steering.artifact` |
 | [errors/support.md](errors/support.md) | `ster.support` |
 | [errors/telemetry.md](errors/telemetry.md) | `ster.telemetry` |
 | [errors/tensor.md](errors/tensor.md) | `ster.tensor`, the layer every forward pass, training step and tensor read or write uses |
 | [errors/tokenizer.md](errors/tokenizer.md) | `ster.tokenizer.declaration`, `.create` |
-| [errors/tune.md](errors/tune.md) | `ster.tune.settings`, `.objective`, `.examples`, `.run`, `.latest`, `.save`, `.resume`, `.reward`, `.rollout`, `.strength`, `.fit`, `.write`, `.merge`, `.export`, `.ablate`, `.sft`, `.preference`, `.grpo`, `.decide`, `.evaluate` |
+| [errors/tune.md](errors/tune.md) | `ster.tune.settings`, `.objective`, `.update`, `.examples`, `.run`, `.latest`, `.save`, `.resume`, `.reward`, `.rollout`, `.strength`, `.fit`, `.write`, `.merge`, `.export`, `.ablate`, `.sft`, `.preference`, `.grpo`, `.decide`, `.evaluate` |
 | [errors/workflow.md](errors/workflow.md) | `ster.prompts`, `ster.vector.layers`, `.direction`, `.holdout`, `.train`, `.optimize`, `.curve`, `.evaluate`, `.compare`, `.project`, `.score`; `ster.extract`, `ster.parity` |
 | [errors/workspace.md](errors/workspace.md) | `ster.workspace.store`, `.set`, `.import`, `.show`, `.select`, `.remove`, `.active` |
 
 Each page below its marker is what
 `ster errors list --markdown --page docs/guide/errors/<area>.md` prints, which
 is `Operation::markdown` of every functionality the page lists:
-`tests/errors/pages.rs` (`kompilator test --manifest-path Cargo.toml --test error-pages`) refuses a page that
+`tests/errors/catalogue.sh` refuses, through the built binary, a page that
 differs from it, a page no functionality names, and a functionality naming a
-page this checkout does not hold, and `tests/errors/catalogue.sh` does the same
-through the built binary. Regenerate a page's section with that command; never
+page this checkout does not hold. Regenerate a page's section with that command; never
 edit it by hand.
 
 ## Reading and checking it
@@ -112,9 +112,11 @@ because no local state provokes their cause:
   may make it (a disk fault, a file replaced mid-read), a full disk and a file
   system mounted read-only, which need a failing disk, a filled volume or a
   mounted read-only volume no test may make on the machine it runs on.
-  The device refusing a safetensors file's tensors, or failing to copy them
-  back for writing, needs a device out of memory, which a test cannot bring
-  about without exhausting the machine it runs on.
+  The device refusing a safetensors file's tensors needs a device out of
+  memory, which a test cannot bring about without exhausting the machine it
+  runs on; tensors that cannot be laid out for writing need a header past
+  the safetensors writer's limit, because Candle stops the process rather
+  than answer when a device does not copy a tensor back.
 - `ster.workspace`: a file appearing between two steps of one import, or a
   filesystem refusing a hard link; and a source with no file name or one
   that is not UTF-8, which the pair-set read refuses first on every file
@@ -174,25 +176,12 @@ because no local state provokes their cause:
   --accumulation makes it do.
 - `ster.tune.save`: a clock before 1970, which a test cannot set without
   changing the machine's time for every process on it.
-- `ster.tune.resume`: a checkpoint tensor stored in another dtype than the
-  run trains, which a resume at another `--precision` never reaches (the
-  run's fingerprint refuses it first) and only a tensors file rewritten by
-  another tool holds.
-- `ster.tune.rollout`: an assistant turn whose first sampled token ends the
-  sequence, which the fixture's random weights do not draw on demand.
-- `ster.tune.reward`: what an outside scorer answers (an error status, a
-  refused bearer, a rate limit, a failure on its side, an answer that breaks
-  off, is not text or not JSON, or holds no number at the pointer, and
-  finite numbers so far apart that the group's variance overflows, which
-  the length reward and a reward artifact's f32 head cannot answer): only a
-  real scorer produces it, and a listener written to answer it would be a
-  canned answer standing in for one.
-- `ster.tune.fit`: a layer without the projection an adapter targets, a
-  projection stored fused with others (refused by an export and by an
-  ablation) and one stored transposed (refused by an export), which only
-  hybrid, fused-projection and GPT-2-style families have, while `ster model
-  fixture create` writes a Llama checkpoint; and a device that cannot compute
-  the dense update, which needs a machine out of memory.
+- `ster.tune.rollout`: an assistant turn of no tokens: the sampler keeps every
+  token it draws, the end of sequence included, and `--max-new-tokens 0` is
+  refused before anything is sampled, so every sampled turn holds one.
+- `ster.tune.fit`: a projection stored fused with others refused by an
+  ablation, which rewrites the attention output and the down projection, and
+  every family stores those two as whole tensors.
 - `ster.model.decoder`: a layer reading what an earlier layer of the same
   forward pass leaves for it (the keys and values a key-value-sharing or
   looped layer reuses, LongCat-Flash's shortcut experts' output) and finding
@@ -212,9 +201,11 @@ because no local state provokes their cause:
   states of another count need the decoder or an encode to break what each
   of them guarantees (encoding refuses a text of no tokens, the decoder
   keeps exactly the layers it is asked for, one state per token).
-- `ster.model.t5`: every cause of the T5 encoder-decoder, which no loader
-  builds yet: choosing the decoder refuses `model_type: "t5"` before any
-  weight is read, so no command reaches the network.
+- `ster.model.t5`: the T5 encoder-decoder's checks of the inputs Ster's own
+  callers build for it — encoder memory, caches, padding, captures and
+  steering widths — which only a defect of those callers meets; its context
+  bound, its missing `n_positions` and the whole-sequence passes it refuses
+  are tested in `tests/models/t5.sh` on a T5 checkpoint written there.
 - `ster.vector.layers`, `ster.vector.direction` and `ster.parity`: a model
   of no layers (`ster model fixture create` refuses a config of none, and
   every checkpoint family names one); sides of unequal counts, reads without

@@ -12,8 +12,8 @@
 //! that, every key is kept and the attention is the dense one, so the scores
 //! are skipped; the indexer's keys are still cached for later calls.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use crate::model::{Cache, IndexerSpec, KeyPool, Mode, NormKind};
 
@@ -45,7 +45,7 @@ impl Indexer {
         hidden: usize,
         query_rank: usize,
         spec: IndexerSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let block = builder.pp("indexer");
         let norm = NormSpec {
             kind: NormKind::Layer { bias: true },
@@ -89,7 +89,7 @@ impl Indexer {
         layer: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<Option<Tensor>> {
+    ) -> tensory::Result<Option<Tensor>> {
         let (batch, sequence, _) = hidden.dims3()?;
         let IndexerSpec {
             heads,
@@ -102,7 +102,7 @@ impl Indexer {
         // The indexer rotates as many of its components as the main
         // attention's angles cover: the latent head's rotated part, which the
         // config reading holds within the indexer's head (`sparse_index`).
-        let rotate = |input: Tensor| -> candle_core::Result<Tensor> {
+        let rotate = |input: Tensor| -> tensory::Result<Tensor> {
             let Some((cos, sin)) = angles else {
                 return input.to_dtype(DType::F32);
             };
@@ -145,7 +145,7 @@ impl Indexer {
             cache.index_keys[layer] = Some(key.clone());
         }
         let keys = key.dim(2)?;
-        let query = || -> candle_core::Result<Tensor> {
+        let query = || -> tensory::Result<Tensor> {
             let query = self
                 .query
                 .forward(latent_query)?
@@ -154,7 +154,7 @@ impl Indexer {
                 .contiguous()?;
             rotate(query)
         };
-        let weights = || -> candle_core::Result<Tensor> {
+        let weights = || -> tensory::Result<Tensor> {
             (self.weights.forward(hidden)?.to_dtype(DType::F32)? / (heads as f64).sqrt())?
                 .transpose(1, 2)?
                 .reshape((batch, heads, sequence, 1))
@@ -208,7 +208,7 @@ fn pooled(
     pool: KeyPool,
     top_k: usize,
     index_pos: usize,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let (batch, _, sequence, head_dim) = query.dims4()?;
     let keys = packed.dim(2)?;
     let device = packed.device();
@@ -224,7 +224,7 @@ fn pooled(
         let gates = whole
             .narrow(3, head_dim, head_dim)?
             .broadcast_add(position_bias)?;
-        let mix = candle_nn::ops::softmax(&gates, 2)?;
+        let mix = neurony::ops::softmax(&gates, 2)?;
         let pool_keys = (pool_keys * mix)?.sum(2)?.unsqueeze(1)?;
         let scores = (query.broadcast_matmul(&pool_keys.transpose(2, 3)?.contiguous()?)?
             / (head_dim as f64).sqrt())?

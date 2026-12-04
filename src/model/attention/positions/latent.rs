@@ -1,8 +1,8 @@
 //! Multi-head latent attention's projections: DeepSeek's low-rank query and
 //! key-value bottlenecks.
 
-use candle_core::Tensor;
-use candle_nn::{Linear, Module, VarBuilder};
+use tensory::Tensor;
+use neurony::{Linear, Module, VarBuilder};
 
 use crate::lora::Adapter;
 
@@ -61,7 +61,7 @@ impl Latent {
         scales: Option<(f64, f64)>,
         rotated_norm: bool,
         indexer: Option<IndexerSpec>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let query_width = heads * (spec.unrotated + spec.rotated);
         let (query_down, query_up) = match spec.query_rank {
             Some(rank) => (
@@ -126,7 +126,7 @@ impl Latent {
         heads: usize,
         query_adapter: Option<&Adapter>,
         mode: Mode,
-    ) -> candle_core::Result<(Tensor, Tensor, Tensor, Option<Indexed<'_>>)> {
+    ) -> tensory::Result<(Tensor, Tensor, Tensor, Option<Indexed<'_>>)> {
         let (batch, sequence, _) = hidden.dims3()?;
         let LatentAttention {
             key_value_rank,
@@ -201,7 +201,7 @@ impl Latent {
 }
 
 /// `norm` with its output multiplied by `scale`, or as it is without one.
-fn scaled_by(norm: Norm, scale: Option<f64>) -> candle_core::Result<Norm> {
+fn scaled_by(norm: Norm, scale: Option<f64>) -> tensory::Result<Norm> {
     match scale {
         Some(scale) => norm.scaled(scale),
         None => Ok(norm),

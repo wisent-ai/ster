@@ -16,8 +16,8 @@
 //! and `mlp.gate.global_scale`. Experts store gate and up interleaved in
 //! `experts.w13_weight` and `shared_experts.shared_w13_weight`.
 
-use candle_core::{DType, IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{DType, IndexOp, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::{Activation, Cache, InklingSpec};
 
@@ -38,7 +38,7 @@ impl ResidualConv {
         channels: usize,
         kernel: usize,
         slot: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let stored = builder.pp(name).get_unchecked("weight")?;
         if stored.elem_count() != channels * kernel {
             let name = format!("{name}.weight");
@@ -56,7 +56,7 @@ impl ResidualConv {
         input: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let dtype = input.dtype();
         let current = input.to_dtype(DType::F32)?;
         let (batch, sequence, channels) = current.dims3()?;
@@ -86,7 +86,7 @@ fn deinterleave(
     rows: &Tensor,
     intermediate: usize,
     hidden: usize,
-) -> candle_core::Result<(Linear, Linear)> {
+) -> tensory::Result<(Linear, Linear)> {
     let pairs = rows.reshape((intermediate, 2, hidden))?;
     Ok((
         Linear::new(pairs.i((.., 0, ..))?.contiguous()?, None),
@@ -102,7 +102,7 @@ struct Expert {
 }
 
 impl Expert {
-    fn forward(&self, input: &Tensor, activation: Activation) -> candle_core::Result<Tensor> {
+    fn forward(&self, input: &Tensor, activation: Activation) -> tensory::Result<Tensor> {
         self.down
             .forward(&activation.gated(&self.gate.forward(input)?, &self.up.forward(input)?)?)
     }
@@ -115,7 +115,7 @@ impl Expert {
         index: usize,
         intermediate: usize,
         hidden: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let (gate, up) = deinterleave(&w13.get(index)?, intermediate, hidden)?;
         Ok(Self {
             gate,
@@ -162,7 +162,7 @@ impl FeedForward {
         spec: &InklingSpec,
         activation: Activation,
         layer: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let block = builder.pp("mlp");
         let inner = if spec.routed_layers >> layer & 1 == 1 {
             let (count, shared, width) = (spec.experts, spec.shared, spec.expert_intermediate);
@@ -191,10 +191,10 @@ impl FeedForward {
                 scale: spec.route_scale as f32 * global,
                 experts: (0..count)
                     .map(|index| Expert::stacked(&w13, &w2, index, width, hidden))
-                    .collect::<candle_core::Result<_>>()?,
+                    .collect::<tensory::Result<_>>()?,
                 shared: (0..shared)
                     .map(|index| Expert::stacked(&shared_w13, &shared_w2, index, width, hidden))
-                    .collect::<candle_core::Result<_>>()?,
+                    .collect::<tensory::Result<_>>()?,
                 top_k: spec.top_k,
             }))
         } else {
@@ -228,7 +228,7 @@ impl FeedForward {
         normed: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let output = match &self.inner {
             Inner::Dense { expert, scale } => expert
                 .forward(normed, self.activation)?
@@ -242,7 +242,7 @@ impl FeedForward {
 impl Routed {
     /// The router's weights are read on the host, so they carry no gradient;
     /// the experts' outputs do.
-    fn forward(&self, normed: &Tensor, activation: Activation) -> candle_core::Result<Tensor> {
+    fn forward(&self, normed: &Tensor, activation: Activation) -> tensory::Result<Tensor> {
         let (batch, sequence, hidden) = normed.dims3()?;
         let flat = normed.reshape((batch * sequence, hidden))?;
         let logits = self

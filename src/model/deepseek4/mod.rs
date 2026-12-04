@@ -23,18 +23,18 @@ pub(crate) mod names;
 
 pub(super) use compressor::CompressorState;
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::VarBuilder;
+use tensory::{D, DType, Tensor};
+use neurony::VarBuilder;
 
 use super::HyperForm;
 
 /// The unscaled RMS norm DeepSeek-V4 reads its streams through.
-fn unscaled_rms(input: &Tensor, eps: f64) -> candle_core::Result<Tensor> {
+fn unscaled_rms(input: &Tensor, eps: f64) -> tensory::Result<Tensor> {
     let variance = input.sqr()?.mean_keepdim(D::Minus1)?;
     input.broadcast_div(&(variance + eps)?.sqrt()?)
 }
 
-fn sigmoid(input: &Tensor) -> candle_core::Result<Tensor> {
+fn sigmoid(input: &Tensor) -> tensory::Result<Tensor> {
     (input.neg()?.exp()? + 1.0)?.recip()
 }
 
@@ -75,7 +75,7 @@ impl HyperConnection {
         form: HyperForm,
         eps: f64,
         norm_eps: f64,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         // The manifold form reads `pre`, `post` and an N × N `comb`, each
         // with its own scale; the independent form `pre` and `post` only.
         let (width, scale_count) = match form {
@@ -112,14 +112,14 @@ impl HyperConnection {
     }
 
     /// `streams` is `[batch, sequence, N, hidden]`.
-    pub(super) fn mixing(&self, streams: &Tensor) -> candle_core::Result<Mixing> {
+    pub(super) fn mixing(&self, streams: &Tensor) -> tensory::Result<Mixing> {
         let (batch, sequence, count, hidden) = streams.dims4()?;
         let n = self.streams;
         let flat = streams
             .reshape((batch, sequence, count * hidden))?
             .to_dtype(DType::F32)?;
         let mixes = unscaled_rms(&flat, self.norm_eps)?.broadcast_matmul(&self.projection.t()?)?;
-        let part = |start: usize, width: usize| -> candle_core::Result<(Tensor, Tensor)> {
+        let part = |start: usize, width: usize| -> tensory::Result<(Tensor, Tensor)> {
             Ok((
                 mixes.narrow(D::Minus1, start, width)?,
                 self.base.narrow(0, start, width)?,
@@ -147,7 +147,7 @@ impl HyperConnection {
         let comb = (comb * self.scales[2])?
             .broadcast_add(&comb_base)?
             .reshape((batch, sequence, n, n))?;
-        let mut comb = (candle_nn::ops::softmax(&comb, D::Minus1)? + self.eps)?;
+        let mut comb = (neurony::ops::softmax(&comb, D::Minus1)? + self.eps)?;
         comb = comb.broadcast_div(&(comb.sum_keepdim(2)? + self.eps)?)?;
         for _ in 1..iterations {
             comb = comb.broadcast_div(&(comb.sum_keepdim(3)? + self.eps)?)?;
@@ -165,7 +165,7 @@ impl Mixing {
     /// The outgoing streams: `post` spreading `output` `[batch, sequence,
     /// hidden]` plus `comb`'s mix of the incoming `streams`, or the incoming
     /// streams as they are.
-    pub(super) fn spread(&self, output: &Tensor, streams: &Tensor) -> candle_core::Result<Tensor> {
+    pub(super) fn spread(&self, output: &Tensor, streams: &Tensor) -> tensory::Result<Tensor> {
         let dtype = streams.dtype();
         let spread = self
             .post
@@ -187,7 +187,7 @@ impl Mixing {
 }
 
 /// `Σ_n weights[n] · streams[n]`, `weights` `[batch, sequence, N]` in F32.
-fn collapse(streams: &Tensor, weights: &Tensor) -> candle_core::Result<Tensor> {
+fn collapse(streams: &Tensor, weights: &Tensor) -> tensory::Result<Tensor> {
     let dtype = streams.dtype();
     streams
         .to_dtype(DType::F32)?
@@ -214,7 +214,7 @@ impl HyperHead {
         streams: usize,
         eps: f64,
         norm_eps: f64,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let head = builder.pp("hc_head");
         let scale = head
             .get(1, "hc_scale")?
@@ -231,7 +231,7 @@ impl HyperHead {
         })
     }
 
-    pub(super) fn collapse(&self, streams: &Tensor) -> candle_core::Result<Tensor> {
+    pub(super) fn collapse(&self, streams: &Tensor) -> tensory::Result<Tensor> {
         let (batch, sequence, count, hidden) = streams.dims4()?;
         let flat = streams
             .reshape((batch, sequence, count * hidden))?

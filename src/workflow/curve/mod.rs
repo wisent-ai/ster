@@ -5,8 +5,8 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::{
     artifact::PairSet,
@@ -16,14 +16,14 @@ use crate::{
 };
 
 use super::{
-    Holdout,
+    Holdout, Reading,
     optimize::{effect_size, split_holdout},
     progress,
     train::capture_pairs,
 };
 
 /// One size at one layer, scored on the held-out pairs.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct CurvePoint {
     pub size: usize,
     pub layer: usize,
@@ -35,17 +35,19 @@ pub struct CurvePoint {
 
 /// Per layer, the smallest size that reached the best held-out accuracy any
 /// size reached there.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct Enough {
     pub layer: usize,
     pub best_accuracy: f32,
     pub smallest_size: usize,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct CurveReport {
     pub trait_name: String,
     pub method: String,
+    /// The positions each side's read kept.
+    pub position: String,
     pub holdout: Holdout,
     pub points: Vec<CurvePoint>,
     pub enough: Vec<Enough>,
@@ -53,8 +55,8 @@ pub struct CurveReport {
 
 /// Fit `method` at every layer on the first `size` pairs of the fitting
 /// part, for every size in `sizes`, and score each on the held-out last
-/// `holdout` fraction of the set. Every size must fit inside the fitting
-/// part; Ster chooses no size.
+/// `holdout` fraction of the set, every side read and fitted as `reading`
+/// says. Every size must fit inside the fitting part; Ster chooses no size.
 pub fn curve(
     runtime: &Runtime,
     pairs: &PairSet,
@@ -62,9 +64,11 @@ pub fn curve(
     method: TrainingMethod,
     holdout: f64,
     sizes: &[NonZeroUsize],
+    reading: &Reading,
 ) -> Result<CurveReport> {
     let holdout = check_sizes(pairs, holdout, sizes, method)?;
-    let captured = capture_pairs(runtime, pairs, layers)?;
+    reading.settings.check(&[method])?;
+    let captured = capture_pairs(runtime, pairs, layers, reading.position)?;
     let split = holdout.fit_pairs;
     progress(format!(
         "fitting {} on {} sizes at {} layers and scoring each on a {}-pair holdout",
@@ -83,6 +87,10 @@ pub fn curve(
                 &read.negative[..size],
                 method,
                 layer,
+                // A curve takes no seed, so `random` is refused here as
+                // `seed-missing`; it is a control for `vector train`.
+                None,
+                &reading.settings,
             )?;
             let (accuracy, margin) = evaluate_direction(
                 &read.positive[split..],
@@ -127,6 +135,7 @@ pub fn curve(
     Ok(CurveReport {
         trait_name: pairs.trait_name.clone(),
         method: method.name().to_owned(),
+        position: reading.position.name().to_owned(),
         holdout,
         points,
         enough,

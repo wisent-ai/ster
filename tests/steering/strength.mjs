@@ -3,15 +3,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../qualification/runtime.mjs';
 import { createCheckpoint, nativeInteger } from '../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX, ID } from "../support/names.mjs";
 
 await qualify('steering/strength', async run => {
     const { model, config, declaration, declarationBytes } = await createCheckpoint(run, 'checkpoint');
     // Empty/additive identity and unit probability/unique selection boundaries:
-    // https://ster.wisent.com/docs/steering
+    // the product's site, /docs/concept-intervention
     const zero = 0;
-    // https://ster.wisent.com/docs/steering
+    // the product's site, /docs/concept-intervention
     const unit = 1;
-    const raw = run.input('STER_TEST_STRENGTHS');
+    const raw = run.input(`${ENVIRONMENT_PREFIX}TEST_STRENGTHS`);
     const strengths = raw.split(',').map(value => {
         assert.notEqual(value.trim(), '', 'each declared strength must contain a number');
         const strength = Number(value);
@@ -19,15 +20,15 @@ await qualify('steering/strength', async run => {
         return strength;
     });
     assert.ok(new Set(strengths).size > unit, 'qualification requires distinct alternatives for a real selection');
-    const batch = run.input('STER_TEST_BATCH_SIZE');
-    const sequence = run.input('STER_TEST_MAX_SEQUENCE');
+    const batch = run.input(`${ENVIRONMENT_PREFIX}TEST_BATCH_SIZE`);
+    const sequence = run.input(`${ENVIRONMENT_PREFIX}TEST_MAX_SEQUENCE`);
     const layer = config.num_hidden_layers - unit;
     run.report.experiment = { strengths, batch, sequence, layer };
     const pairs = join(run.repo, 'docs', 'examples', 'pairs.json');
     const originalBytes = readFileSync(pairs);
     const input = JSON.parse(originalBytes);
     run.report.inputs.push({ path: pairs, sha256: digest(originalBytes) });
-    const vector = join(run.fixture, 'calm.ster.json');
+    const vector = join(run.fixture, `calm.${ID}.json`);
     await run.cli(['vector', 'train', '--model', model, '--pairs', pairs, '--output', vector, '--layers', String(layer),
         '--method', 'caa', '--device', 'cpu', '--precision', 'f32', '--chat-template', 'off'], SUCCESS);
     const vectorBytes = readFileSync(vector);

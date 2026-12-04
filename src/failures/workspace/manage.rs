@@ -21,9 +21,9 @@ pub static NO_ACTIVE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing the pair set to read",
-    cause: "no active Ster pair set",
+    cause: concat!("no active ", crate::own_name!(), " pair set"),
     observed: "the workspace holds {held}",
-    remedy: "pass --pairs, select an imported set with `ster workspace select <id>`, or import one with `ster workspace import`",
+    remedy: concat!("pass --pairs, select an imported set with `", crate::own_program!(), " workspace select <id>`, or import one with `", crate::own_program!(), " workspace import`"),
     test: "tests/workspace/failures.sh::a_run_without_pairs_and_no_active_set_is_refused",
 };
 
@@ -33,9 +33,9 @@ pub static ACTIVE_UNKNOWN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing the pair set to read",
-    cause: "the Ster workspace names {id} active but holds no pair set by that name",
+    cause: concat!("the ", crate::own_name!(), " workspace names {id} active but holds no pair set by that name"),
     observed: "it holds {held}",
-    remedy: "select a set it holds with `ster workspace select <id>`, or pass --pairs",
+    remedy: concat!("select a set it holds with `", crate::own_program!(), " workspace select <id>`, or pass --pairs"),
     test: "tests/workspace/failures.sh::an_active_set_the_workspace_does_not_hold_is_refused",
 };
 
@@ -45,8 +45,8 @@ pub static ACTIVE_COPY_MISSING: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the active pair set {id}",
-    cause: "active Ster pair set is missing: {path}",
+    cause: concat!("active ", crate::own_name!(), " pair set is missing: {path}"),
     observed: "the workspace records {id} at {path}",
-    remedy: "import it again with `ster workspace import`, select another with `ster workspace select <id>`, or take it out with `ster workspace remove {id}`",
+    remedy: concat!("import it again with `", crate::own_program!(), " workspace import`, select another with `", crate::own_program!(), " workspace select <id>`, or take it out with `", crate::own_program!(), " workspace remove {id}`"),
     test: "tests/workspace/failures.sh::an_active_set_whose_copy_is_gone_is_refused",
 };

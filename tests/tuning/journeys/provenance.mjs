@@ -1,11 +1,13 @@
 // Real evaluation of a caller-supplied checkpoint, adapter and held-out examples.
 // Mutates only owned copies of the adapter pair; never changes the input files.
+import { BINARY_VARIABLE } from "../../support/names.mjs";
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 const required = name => {
   const value = process.env[name];
@@ -13,26 +15,26 @@ const required = name => {
   return value;
 };
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const binary = resolve(required('STER'));
-const revision = required('STER_TEST_SOURCE_REVISION');
+const binary = resolve(required(BINARY_VARIABLE));
+const revision = required(`${ENVIRONMENT_PREFIX}TEST_SOURCE_REVISION`);
 // The status a program that succeeded exits with, measured on this machine
 // from `true` rather than asked of whoever runs the test.
 const success = spawnSync('true').status;
 assert.ok(Number.isInteger(success), 'true did not exit with a status');
-const adapter = resolve(required('STER_TEST_ADAPTER'));
+const adapter = resolve(required(`${ENVIRONMENT_PREFIX}TEST_ADAPTER`));
 const sidecar = join(dirname(adapter), `${parse(adapter).name}.json`);
 assert.notEqual(adapter, sidecar, 'name the safetensors weights, not the sidecar');
-const model = required('STER_TEST_MODEL');
-const examples = resolve(required('STER_TEST_EXAMPLES'));
-const limits = ['--max-sequence', required('STER_TEST_MAX_SEQUENCE'), '--batch-size', required('STER_TEST_BATCH_SIZE')];
+const model = required(`${ENVIRONMENT_PREFIX}TEST_MODEL`);
+const examples = resolve(required(`${ENVIRONMENT_PREFIX}TEST_EXAMPLES`));
+const limits = ['--max-sequence', required(`${ENVIRONMENT_PREFIX}TEST_MAX_SEQUENCE`), '--batch-size', required(`${ENVIRONMENT_PREFIX}TEST_BATCH_SIZE`)];
 const root = join(repository, 'target', 'real-tests', 'provenance', randomUUID());
 await mkdir(root, { recursive: true });
 // The binary runs under this run's own home, never the operator's; a Hub
-// model id is fetched into the cache STER_TEST_HF_HOME names, or one of
+// model id is fetched into the cache the product's `TEST_HF_HOME` variable names, or one of
 // this run's own.
 const home = join(root, 'home');
 await mkdir(home);
-const environment = { ...process.env, HOME: home, HF_HOME: process.env.STER_TEST_HF_HOME ?? join(home, 'huggingface') };
+const environment = { ...process.env, HOME: home, HF_HOME: process.env[`${ENVIRONMENT_PREFIX}TEST_HF_HOME`] ?? join(home, 'huggingface') };
 const owned = join(root, 'inputs');
 await mkdir(owned);
 const weights = join(owned, 'adapter.safetensors');

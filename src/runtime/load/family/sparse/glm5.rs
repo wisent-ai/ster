@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, DeltaRuleForm, DeltaRuleSpec, DenseClamp, ExpertGroups, ExpertLayout, Scoring,
@@ -39,7 +41,7 @@ pub(in crate::runtime::load::family) fn glm5_next(
             Unimplemented,
             in raw,
             ["kv_lora_rank", "q_lora_rank", "qk_rope_head_dim"],
-            "{} declares GLM-5-Next attention other than latent attention with q_lora_rank and qk_rope_head_dim 0; Ster implements that one",
+            "{} declares GLM-5-Next attention other than latent attention with q_lora_rank and qk_rope_head_dim 0; {NAME} implements that one",
             path.display()
         );
     }
@@ -78,7 +80,7 @@ pub(in crate::runtime::load::family) fn glm5_next(
     )?;
     let routed_layers = listed("mlp_layer_types", "sparse", "dense")?;
     const LINEAR: &str = "linear_attn_config";
-    if stated::<&serde_json::Map<String, Value>>(raw, LINEAR, path)?.is_none() {
+    if stated::<&dane::Map<String, Value>>(raw, LINEAR, path)?.is_none() {
         refused!(
             Incomplete,
             in raw,

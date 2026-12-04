@@ -2,8 +2,8 @@
 //! the query and key norms, IQuest-LoopCoder's loop mix, ALiBi's slopes,
 //! the elementwise output gate and GPT-OSS's sinks.
 
-use candle_core::{DType, Device, Tensor};
-use candle_nn::{Linear, VarBuilder};
+use tensory::{DType, Device, Tensor};
+use neurony::{Linear, VarBuilder};
 
 use super::super::super::{
     Architecture, GateFunction, Positions, QkvLayout, QueryKeyNorm,
@@ -23,7 +23,7 @@ pub(super) fn query_key_norms(
     spec: NormSpec,
     shape: Shape,
     builder: &VarBuilder<'_>,
-) -> candle_core::Result<(Option<Norm>, Option<Norm>)> {
+) -> tensory::Result<(Option<Norm>, Option<Norm>)> {
     let names = architecture.names;
     let Shape {
         heads,
@@ -75,7 +75,7 @@ pub(super) fn loop_mix(
     layer: usize,
     heads: usize,
     head_dim: usize,
-) -> candle_core::Result<Option<LoopMix>> {
+) -> tensory::Result<Option<LoopMix>> {
     let Some((loops, window)) = architecture
         .loops
         .and_then(|loops| loops.gate_window.map(|window| (loops, window)))
@@ -108,7 +108,7 @@ pub(super) fn alibi(
     architecture: &Architecture,
     heads: usize,
     device: &Device,
-) -> candle_core::Result<Option<Tensor>> {
+) -> tensory::Result<Option<Tensor>> {
     let scale = match architecture.positions {
         Positions::Alibi { inside_scale: true } => 1.0 / architecture.score_divisor,
         Positions::Alibi { inside_scale: false } | Positions::AlibiRoot => 1.0,
@@ -125,7 +125,7 @@ pub(super) fn elementwise_gate(
     architecture: &Architecture,
     input: usize,
     shape: Shape,
-) -> candle_core::Result<Option<(Linear, GateFunction)>> {
+) -> tensory::Result<Option<(Linear, GateFunction)>> {
     let Some(function) = architecture.attention_gate else {
         return Ok(None);
     };
@@ -159,7 +159,7 @@ pub(super) fn sinks(
     architecture: &Architecture,
     layer: usize,
     heads: usize,
-) -> candle_core::Result<Option<Tensor>> {
+) -> tensory::Result<Option<Tensor>> {
     if !architecture.sinks_at(layer) {
         return Ok(None);
     }

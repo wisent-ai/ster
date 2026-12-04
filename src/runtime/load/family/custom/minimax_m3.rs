@@ -19,8 +19,8 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 mod blocks;
 
@@ -28,6 +28,7 @@ use crate::model::{
     Architecture, DenseClamp, ExpertLayout, QueryKeyNorm, Scoring, SharedExpert, SharedForm,
     SwigluLimit,
 };
+use crate::names::NAME;
 use crate::runtime::load::family::experts::experts;
 use crate::runtime::load::family::read::layers::{every_layer, flagged_layers};
 use crate::runtime::load::family::read::{flag, flag_or, number, text, whole};
@@ -85,7 +86,7 @@ pub(in crate::runtime::load::family) fn family(
             Unimplemented,
             in raw,
             ["attention_output_gate"],
-            "{} declares attention_output_gate; Ster implements MiniMax-M3 without the attention output gate, as vLLM and Transformers do",
+            "{} declares attention_output_gate; {NAME} implements MiniMax-M3 without the attention output gate, as vLLM and Transformers do",
             path.display()
         );
     }
@@ -160,7 +161,7 @@ pub(in crate::runtime::load::family) fn family(
             Unimplemented,
             in raw,
             ["scoring_func"],
-            "{} declares scoring_func {other:?}; Ster implements softmax and sigmoid expert scores",
+            "{} declares scoring_func {other:?}; {NAME} implements softmax and sigmoid expert scores",
             path.display()
         ),
     };

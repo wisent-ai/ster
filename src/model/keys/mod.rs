@@ -14,8 +14,8 @@ mod kind;
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::failures::{model::config as causes, refuse};
 
@@ -95,7 +95,7 @@ fn at<'a>(raw: &'a Value, key: &str) -> Option<&'a Value> {
 
 /// The refusal of `key`, stated in the config at `path` as `value`, which
 /// is not `kind`.
-pub(crate) fn mistyped(key: &str, value: &Value, kind: &str, path: &Path) -> anyhow::Error {
+pub(crate) fn mistyped(key: &str, value: &Value, kind: &str, path: &Path) -> wisent_errors::Fault {
     refuse(
         &causes::KEY_MISTYPED,
         &[

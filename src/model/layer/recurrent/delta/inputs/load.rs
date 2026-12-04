@@ -1,8 +1,8 @@
 //! Loading each delta-rule form's input projections, convolution taps and
 //! `dt_bias` from its own tensor names.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{VarBuilder, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{VarBuilder, linear_no_bias};
 
 use super::Inputs;
 use crate::model::{DeltaRuleForm, DeltaRuleSpec};
@@ -14,7 +14,7 @@ impl Inputs {
         builder: &VarBuilder<'_>,
         hidden: usize,
         spec: DeltaRuleSpec,
-    ) -> candle_core::Result<(Self, Tensor, Tensor)> {
+    ) -> tensory::Result<(Self, Tensor, Tensor)> {
         let DeltaRuleSpec {
             key_heads,
             value_heads,
@@ -27,7 +27,7 @@ impl Inputs {
         } = spec;
         let keys = key_heads * key_dim;
         let values = value_heads * value_dim;
-        let taps = |name: &str, width: usize| -> candle_core::Result<Tensor> {
+        let taps = |name: &str, width: usize| -> tensory::Result<Tensor> {
             builder
                 .pp(name)
                 .get((width, 1, kernel), "weight")?

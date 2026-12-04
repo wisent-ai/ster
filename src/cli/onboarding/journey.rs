@@ -4,13 +4,13 @@
 //! reader relies on is checked when it is read, and a journey that breaks it
 //! is a defect of the build that every onboarding run, its test first, meets.
 
-use serde::Deserialize;
+use dane::FromData;
 
 use super::{FIRST_SUCCESS_FACT, JOURNEY_ID, JOURNEY_VERSION, PRODUCT_ID};
 
 const DEFINITION: &str = include_str!("first_use.json");
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, FromData)]
 pub(super) struct Journey {
     product_id: String,
     journey_id: String,
@@ -20,29 +20,29 @@ pub(super) struct Journey {
     pub(super) screens: Vec<Screen>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, FromData)]
 pub(super) struct Screen {
     pub(super) screen_id: String,
     pub(super) presentation: Presentation,
-    #[serde(default)]
+    #[data(default)]
     transitions: Vec<Transition>,
-    #[serde(default)]
+    #[data(default)]
     completion_evidence: Option<Evidence>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, FromData)]
 pub(super) struct Presentation {
     pub(super) title: String,
     pub(super) body: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, FromData)]
 struct Transition {
     next_screen_id: String,
     priority: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, FromData)]
 struct Evidence {
     fact: String,
 }
@@ -52,7 +52,7 @@ struct Evidence {
 /// every transition leading to a screen it holds at a priority unique on its
 /// screen, and the screen whose evidence is the first success.
 pub(super) fn journey() -> Journey {
-    let journey: Journey = serde_json::from_str(DEFINITION)
+    let journey: Journey = dane::from_str(DEFINITION)
         .expect("first_use.json is the journey this reader was written for");
     assert_eq!(
         (

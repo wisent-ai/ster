@@ -2,7 +2,7 @@
 //! kind of a JSON value with enough of it to recognise, and an excerpt of a
 //! line it could not read.
 
-use serde_json::Value;
+use dane::Value;
 
 /// `value` as a refusal names what was found: `absent`, `null`, `true`, `the
 /// number -1`, `text "B"`, `a list of 2`, `an object with keys a, b`.

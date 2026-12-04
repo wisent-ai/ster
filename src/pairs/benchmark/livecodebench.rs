@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use super::{Read, pair};
 use crate::failures::{Rejection, file::json, pairs::export, pairs::rows as causes, refuse, shape};
@@ -49,11 +49,11 @@ pub(super) fn read(
     examples: &str,
     examples_path: &Path,
 ) -> Result<Read> {
-    let problems: Vec<Value> = serde_json::from_str(problems).map_err(|error| {
+    let problems: Vec<Value> = dane::from_str(problems).map_err(|error| {
         json::refusal("the LiveCodeBench problems", PROBLEMS_FORM, Path::new(path), &error)
     })?;
     let shown = examples_path.display().to_string();
-    let examples: Value = serde_json::from_str(examples).map_err(|error| {
+    let examples: Value = dane::from_str(examples).map_err(|error| {
         json::refusal("the LiveCodeBench examples", EXAMPLES_FORM, examples_path, &error)
     })?;
     let Some(examples) = examples.get("questions").and_then(Value::as_array) else {

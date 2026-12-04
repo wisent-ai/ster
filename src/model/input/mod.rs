@@ -1,7 +1,7 @@
 //! Borrowed token tensors for one encoder-decoder pass. Encoder tokens never
 //! become decoder history; a causal model reads its one sequence directly.
 
-use candle_core::Tensor;
+use tensory::Tensor;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Inputs<'a> {

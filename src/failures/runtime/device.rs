@@ -11,10 +11,22 @@ pub static DEVICE_UNKNOWN: Cause = Cause {
     usage: true,
     exit: None,
     failed: "reading the device",
-    cause: "unknown device {value}; expected cpu, metal, or cuda",
+    cause: "unknown device {value}; expected cpu, metal, cuda, or cuda:N",
     observed: "--device {value}",
-    remedy: "give --device cpu, metal or cuda",
+    remedy: "give --device cpu, metal, cuda (the first GPU) or cuda:N (the GPU at N, counted from 0)",
     test: "tests/runtime/device.sh::an_unknown_device_is_refused",
+};
+
+pub static ORDINAL_INVALID: Cause = Cause {
+    id: "ordinal-invalid",
+    code: Code::Config,
+    usage: true,
+    exit: None,
+    failed: "reading the device",
+    cause: "--device {value} names no CUDA device: the ordinal after cuda: is {ordinal}, which is no whole number counted from 0",
+    observed: "--device {value}; reading {ordinal} as a number: {error}",
+    remedy: "give --device cuda:N with N the GPU's index as the driver counts them (nvidia-smi lists them), such as cuda:1, or cuda for the first",
+    test: "tests/runtime/device.sh::a_cuda_ordinal_that_is_no_number_is_refused",
 };
 
 pub static DEVICE_UNBUILT: Cause = Cause {
@@ -23,9 +35,9 @@ pub static DEVICE_UNBUILT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "opening the {device} device",
-    cause: "this Ster binary was built without the {device} feature",
+    cause: concat!("this ", crate::own_name!(), " binary was built without the {device} feature"),
     observed: "--device {device}",
-    remedy: "run with --device cpu, or install the Ster build for this machine that carries {device}",
+    remedy: concat!("run with --device cpu, or install the ", crate::own_name!(), " build for this machine that carries {device}"),
     test: "tests/runtime/device.sh::a_device_this_build_lacks_is_refused",
 };
 
@@ -35,9 +47,9 @@ pub static DEVICE_UNOPENED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "opening the {device} device",
-    cause: "this build carries the {device} backend, and the machine's {device} driver opened no device: no such GPU is present, or its driver refused (too old, or held by another process)",
+    cause: "this build carries the {backend} backend, and the machine's {backend} driver opened no device: no such GPU is present, or its driver refused (too old, or held by another process)",
     observed: "--device {device}; the driver answered: {error}",
-    remedy: "run with --device cpu, or check that this machine's {device} driver answers",
+    remedy: "run with --device cpu, or check that this machine's {backend} driver answers",
     test: "tests/runtime/device.sh::a_device_that_does_not_open_is_refused",
 };
 
@@ -47,9 +59,9 @@ pub static PRECISION_UNKNOWN: Cause = Cause {
     usage: true,
     exit: None,
     failed: "reading the precision",
-    cause: "unknown precision {value}; expected f32, f16, or bf16",
+    cause: "unknown precision {value}; expected f32, f16, bf16, q8, or q4",
     observed: "--precision {value}",
-    remedy: "give --precision f32, f16 or bf16",
+    remedy: "give --precision f32, f16, bf16, q8 or q4",
     test: "tests/runtime/device.sh::an_unknown_precision_is_refused",
 };
 
@@ -61,7 +73,7 @@ pub static BF16_ON_CPU: Cause = Cause {
     failed: "mapping the weights of {model} at bf16 on the cpu",
     cause: "bf16 has no CPU matmul kernel in this Candle build, so the run would load the whole checkpoint and then fail at its first projection",
     observed: "--precision bf16 --device cpu (cpu is the device when --device is left out); nothing of {model} was read",
-    remedy: "use --precision f16 for half precision on cpu, or --device metal for bf16",
+    remedy: "use --precision f16 for half precision on cpu, or --device metal or --device cuda for bf16",
     test: "tests/runtime/device.sh::bf16_on_the_cpu_is_refused",
 };
 
@@ -75,6 +87,7 @@ pub static DEVICE: Operation = Operation {
     warnings: &[],
     causes: &[
         &DEVICE_UNKNOWN,
+        &ORDINAL_INVALID,
         &DEVICE_UNBUILT,
         &DEVICE_UNOPENED,
         &PRECISION_UNKNOWN,

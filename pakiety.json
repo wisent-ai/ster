@@ -1,0 +1,2182 @@
+{
+  "format": "kompilator/pakiety 1",
+  "packages": [
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {},
+      "id": "skarbiec-crypto 0.1.0",
+      "lib": {
+        "crate": "skarbiec_crypto",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Skarbiec's own cryptography: hashes, ciphers, X25519, Ed25519 and the OpenPGP subset its vaults were written in, with no dependency on any other crate or program.",
+        "readme": "README.md",
+        "repository": "https://github.com/wisent-ai/skarbiec"
+      },
+      "name": "skarbiec-crypto",
+      "source": {
+        "dir": "crates/crypto",
+        "git": "https://github.com/wisent-ai/skarbiec"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {},
+      "id": "stado-notice 0.1.0",
+      "lib": {
+        "crate": "stado_notice",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Lines telling a person, in their terminal at a program's start, what Stado knows of it on this machine: what it runs without here and the command that installs it (~/.stado/products/missing.json, once a day), and an update waiting (~/.stado/products/available.json, a record Stado no longer writes); read without the network, and without the records nothing is said"
+      },
+      "name": "stado-notice",
+      "source": {
+        "dir": "stado-rs/notice",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {},
+      "id": "stado-program 0.1.0",
+      "lib": {
+        "crate": "stado_program",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Where another program finds Stado, in the one order Stado states: the path in STADO_BIN, else stado on PATH, else ${STADO_BIN_DIR:-$HOME/.stado/bin}/stado"
+      },
+      "name": "stado-program",
+      "source": {
+        "dir": "stado-rs/program",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {
+        "async": [
+          "dep:bieg"
+        ],
+        "default": [
+          "http",
+          "async"
+        ],
+        "http": [
+          "dep:klient"
+        ]
+      },
+      "id": "stado-wait 0.2.4",
+      "lib": {
+        "crate": "stado_wait",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The one way a Wisent program waits: each wait on the network, an object API, a host channel, a lock, a child process or a database says on stderr what, where and since when (local time), and how it ended"
+      },
+      "name": "stado-wait",
+      "source": {
+        "dir": "stado-rs/wait",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "czas",
+              "kind": "normal",
+              "package": "wisent-time 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "klient",
+              "kind": "normal",
+              "package": "wisent-client 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "bieg",
+              "kind": "normal",
+              "package": "wisent-runtime 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "system",
+              "kind": "normal",
+              "package": "wisent-os 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": [
+            "async",
+            "default",
+            "http"
+          ]
+        }
+      },
+      "version": "0.2.4"
+    },
+    {
+      "bins": [
+        {
+          "name": "ster",
+          "path": "src/main.rs",
+          "required_features": []
+        }
+      ],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {
+        "cuda": [
+          "candle-core/cuda",
+          "candle-nn/cuda"
+        ],
+        "default": [],
+        "metal": [
+          "candle-core/metal",
+          "candle-nn/metal"
+        ],
+        "nccl": [
+          "cuda",
+          "candle-core/nccl"
+        ]
+      },
+      "id": "ster 0.15.0",
+      "lib": {
+        "crate": "ster",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": true,
+      "metadata": {
+        "description": "Representation reading and steering for open-weight language models",
+        "homepage": "https://ster.wisent.com",
+        "license": "MIT",
+        "readme": "README.md",
+        "repository": "https://github.com/wisent-ai/ster",
+        "rust-version": "1.85"
+      },
+      "name": "ster",
+      "source": {
+        "path": "."
+      },
+      "tests": [
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "scorer-credentials",
+          "path": "tests/tuning/scorer_credentials.rs",
+          "required_features": []
+        }
+      ],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "baza64",
+              "kind": "normal",
+              "package": "wisent-base64 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tensory",
+              "kind": "normal",
+              "package": "wisent-tensor 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "neurony",
+              "kind": "normal",
+              "package": "wisent-nn 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "transformatory",
+              "kind": "normal",
+              "package": "wisent-transformers 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "los",
+              "kind": "normal",
+              "package": "wisent-rand 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "skarbiec_crypto",
+              "kind": "normal",
+              "package": "skarbiec-crypto 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-notice",
+              "kind": "normal",
+              "package": "stado-notice 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-program",
+              "kind": "normal",
+              "package": "stado-program 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-wait",
+              "kind": "normal",
+              "package": "stado-wait 0.2.4",
+              "platform": null
+            },
+            {
+              "alias": "tokenizery",
+              "kind": "normal",
+              "package": "wisent-tokenizers 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "wolanie2",
+              "kind": "normal",
+              "package": "wisent-agent2 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "wisent-errors",
+              "kind": "normal",
+              "package": "wisent-errors 2.6.38",
+              "platform": null
+            },
+            {
+              "alias": "wisent-formats",
+              "kind": "normal",
+              "package": "wisent-formats 0.2.0",
+              "platform": null
+            },
+            {
+              "alias": "wisent-onboarding-client",
+              "kind": "normal",
+              "package": "wisent-onboarding-client 0.3.7",
+              "platform": null
+            },
+            {
+              "alias": "argumenty",
+              "kind": "normal",
+              "package": "wisent-args 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "multimedia",
+              "kind": "normal",
+              "package": "wisent-media 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tekst",
+              "kind": "normal",
+              "package": "wisent-text 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": [
+            "default"
+          ]
+        }
+      },
+      "version": "0.15.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-agent2 0.1.0",
+      "lib": {
+        "crate": "wisent_agent2",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Wolanie2: a blocking HTTP client over wisent-net"
+      },
+      "name": "wisent-agent2",
+      "source": {
+        "dir": "agent2",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "adres",
+              "kind": "normal",
+              "package": "wisent-url 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "siec",
+              "kind": "normal",
+              "package": "wisent-net 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-args 0.1.0",
+      "lib": {
+        "crate": "wisent_args",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "A program's command line declared as Rust types and read into them, with its help, usage lines and refusals"
+      },
+      "name": "wisent-args",
+      "source": {
+        "dir": "args",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "argumenty_makra",
+              "kind": "normal",
+              "package": "wisent-args-derive 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-args-derive 0.1.0",
+      "lib": {
+        "crate": "wisent_args_derive",
+        "crate_types": [],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": true
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The CommandLine, Arguments, Verbs and Choice derives of wisent-args"
+      },
+      "name": "wisent-args-derive",
+      "source": {
+        "dir": "args/derive",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "host": {
+          "dependencies": [
+            {
+              "alias": "tokeny",
+              "kind": "normal",
+              "package": "wisent-derive-tokens 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-async-trait 0.1.0",
+      "lib": {
+        "crate": "wisent_async_trait",
+        "crate_types": [],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": true
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Cechy: #[cechy::async_trait], async fns in traits and their impls as fns returning boxed futures"
+      },
+      "name": "wisent-async-trait",
+      "source": {
+        "dir": "async-trait",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {},
+      "id": "wisent-base64 0.1.0",
+      "lib": {
+        "crate": "wisent_base64",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Base64 (RFC 4648) in its standard and URL-safe alphabets, padded and unpadded, as every Wisent program writes keys, tokens and signatures, with the standard library alone",
+        "repository": "https://github.com/wisent-ai/stado"
+      },
+      "name": "wisent-base64",
+      "source": {
+        "dir": "stado-rs/base64",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {
+        "preserve_order": [],
+        "serde": [
+          "dep:serde"
+        ]
+      },
+      "id": "wisent-data 0.1.0",
+      "lib": {
+        "crate": "wisent_data",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Records to and from documents: a value tree, JSON read and written, and the ToData and FromData traits records derive"
+      },
+      "name": "wisent-data",
+      "source": {
+        "dir": "data",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane_makra",
+              "kind": "normal",
+              "package": "wisent-data-derive 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-data-derive 0.1.0",
+      "lib": {
+        "crate": "wisent_data_derive",
+        "crate_types": [],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": true
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The ToData and FromData derives of wisent-data"
+      },
+      "name": "wisent-data-derive",
+      "source": {
+        "dir": "data/derive",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "host": {
+          "dependencies": [
+            {
+              "alias": "tokeny",
+              "kind": "normal",
+              "package": "wisent-derive-tokens 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-derive-tokens 0.1.0",
+      "lib": {
+        "crate": "wisent_derive_tokens",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "A derive input read from its tokens without a parser crate, for the derives of wisent-args and wisent-data"
+      },
+      "name": "wisent-derive-tokens",
+      "source": {
+        "dir": "derive-tokens",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "host": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [
+        {
+          "name": "wisent-errors",
+          "path": "src/bin/wisent-errors/main.rs",
+          "required_features": [
+            "cli-output",
+            "telemetry",
+            "diagnosis"
+          ]
+        }
+      ],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {
+        "cli-output": [
+          "dep:serde",
+          "dep:serde_json"
+        ],
+        "diagnosis": [
+          "dep:serde_json"
+        ],
+        "telemetry": [
+          "dep:serde_json",
+          "dep:wolanie2",
+          "dep:getrandom",
+          "dep:stado-wait",
+          "dep:chrono"
+        ]
+      },
+      "id": "wisent-errors 2.6.38",
+      "lib": {
+        "crate": "wisent_errors",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The Wisent failure envelope: one vocabulary, one shape, one place to look it up.",
+        "license": "Apache-2.0",
+        "repository": "https://github.com/wisent-ai/wisent-errors"
+      },
+      "name": "wisent-errors",
+      "source": {
+        "dir": "rust",
+        "git": "https://github.com/wisent-ai/wisent-errors"
+      },
+      "tests": [
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "warnings",
+          "path": "../tests/warnings/declaration.rs",
+          "required_features": [
+            "cli-output",
+            "telemetry",
+            "diagnosis"
+          ]
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "declaration",
+          "path": "../tests/declaration/placeholders.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "envelope",
+          "path": "../tests/envelope/build.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "declared",
+          "path": "../tests/declared/raise.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "cli-output-read",
+          "path": "../tests/cli-output/read_json.rs",
+          "required_features": [
+            "cli-output"
+          ]
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "cli-output-print",
+          "path": "../tests/cli-output/print.rs",
+          "required_features": [
+            "cli-output"
+          ]
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "telemetry",
+          "path": "../tests/telemetry/main.rs",
+          "required_features": [
+            "cli-output",
+            "telemetry",
+            "diagnosis"
+          ]
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "diagnosis",
+          "path": "../tests/diagnosis/main.rs",
+          "required_features": [
+            "cli-output",
+            "telemetry",
+            "diagnosis"
+          ]
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "errors",
+          "path": "../tests/errors/page.rs",
+          "required_features": [
+            "cli-output",
+            "telemetry",
+            "diagnosis"
+          ]
+        }
+      ],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "czas",
+              "kind": "dev",
+              "package": "wisent-time 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "system",
+              "kind": "normal",
+              "package": "wisent-os 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "czas",
+              "kind": "normal",
+              "package": "wisent-time 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-wait",
+              "kind": "normal",
+              "package": "stado-wait 0.2.4",
+              "platform": null
+            },
+            {
+              "alias": "wolanie2",
+              "kind": "normal",
+              "package": "wisent-agent2 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": [
+            "cli-output",
+            "diagnosis",
+            "telemetry"
+          ]
+        }
+      },
+      "version": "2.6.38"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-flate 0.1.0",
+      "lib": {
+        "crate": "wisent_flate",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "DEFLATE streams read and written, and CRC-32"
+      },
+      "name": "wisent-flate",
+      "source": {
+        "dir": "flate",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {},
+      "id": "wisent-formats 0.2.0",
+      "lib": {
+        "crate": "wisent_formats",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "One parser per file format several Wisent products import: CSV, vCard, iCalendar, MIME, mbox, Maildir, OPML, BibTeX, RIS, otpauth URIs, Google Authenticator migration, HAR, SARIF, character cards, JSON Lines and (feature `pdf`) PDF, each naming the format version it read and refusing one it does not know",
+        "license": "Apache-2.0"
+      },
+      "name": "wisent-formats",
+      "source": {
+        "dir": "rust",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "content_lines",
+          "path": "tests/content_lines/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "credentials",
+          "path": "tests/credentials/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "documents",
+          "path": "tests/documents/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "exports",
+          "path": "tests/exports/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "library",
+          "path": "tests/library/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "mime",
+          "path": "tests/mime/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "records",
+          "path": "tests/records/main.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "text",
+          "path": "tests/text/main.rs",
+          "required_features": []
+        }
+      ],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "baza64",
+              "kind": "normal",
+              "package": "wisent-base64 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "kompresja",
+              "kind": "normal",
+              "package": "wisent-flate 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tekst",
+              "kind": "normal",
+              "package": "wisent-text 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "strona",
+              "kind": "normal",
+              "package": "wisent-web 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.2.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-media 0.1.0",
+      "lib": {
+        "crate": "wisent_media",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Pictures decoded and encoded (PNG, JPEG, GIF, WebP, TIFF, BMP), resized, painted on, with fonts, SVG, charts, QR codes and WAV"
+      },
+      "name": "wisent-media",
+      "source": {
+        "dir": "media",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "kompresja",
+              "kind": "normal",
+              "package": "wisent-flate 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-metal-kernels 0.1.0",
+      "lib": {
+        "crate": "wisent_metal_kernels",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The failures of Metal kernels, as candle-metal-kernels names them"
+      },
+      "name": "wisent-metal-kernels",
+      "source": {
+        "dir": "metal-kernels",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-net 0.1.0",
+      "lib": {
+        "crate": "wisent_net",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "HTTP/1.1 exchanges over TCP and TLS 1.3, redirects followed, bodies framed and decoded"
+      },
+      "name": "wisent-net",
+      "source": {
+        "dir": "net",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "kompresja",
+              "kind": "normal",
+              "package": "wisent-flate 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "skarbiec_crypto",
+              "kind": "normal",
+              "package": "skarbiec-crypto 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "adres",
+              "kind": "normal",
+              "package": "wisent-url 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "system",
+              "kind": "normal",
+              "package": "wisent-os 0.1.0",
+              "platform": "cfg(unix)"
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-nn 0.1.0",
+      "lib": {
+        "crate": "wisent_nn",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Neurony: layers, activations, losses and optimizers on wisent-tensor"
+      },
+      "name": "wisent-nn",
+      "source": {
+        "dir": "nn",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "tensory",
+              "kind": "normal",
+              "package": "wisent-tensor 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-npy 0.1.0",
+      "lib": {
+        "crate": "wisent_npy",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "NumPy .npy arrays read and written"
+      },
+      "name": "wisent-npy",
+      "source": {
+        "dir": "npy",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {
+        "default": [
+          "integration"
+        ],
+        "integration": [
+          "dep:klient",
+          "dep:adres",
+          "stado-wait/http"
+        ]
+      },
+      "id": "wisent-onboarding-client 0.3.7",
+      "lib": {
+        "crate": "wisent_onboarding_client",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "The Wisent onboarding client: a product's GitHub star request, its consented sources report, its source requests, its gui page and its transport to the onboarding control plane",
+        "license": "Apache-2.0"
+      },
+      "name": "wisent-onboarding-client",
+      "source": {
+        "dir": "rust",
+        "git": "https://github.com/wisent-ai/wisent-onboarding-client"
+      },
+      "tests": [
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "sharing-unstarted",
+          "path": "tests/sharing/unstarted.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-bundle",
+          "path": "tests/journey/bundle.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-walk",
+          "path": "tests/journey/walk.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-storage",
+          "path": "tests/journey/storage.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-routing",
+          "path": "tests/journey/routing.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-finish",
+          "path": "tests/journey/finish.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-keeping",
+          "path": "tests/journey/keeping.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "journey-star",
+          "path": "tests/journey/star.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "sharing-consent",
+          "path": "tests/sharing/consent.rs",
+          "required_features": []
+        },
+        {
+          "harness": true,
+          "kind": "integration",
+          "name": "gui-page",
+          "path": "tests/gui/page.rs",
+          "required_features": []
+        }
+      ],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "cechy",
+              "kind": "normal",
+              "package": "wisent-async-trait 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "czas",
+              "kind": "normal",
+              "package": "wisent-time 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "klient",
+              "kind": "normal",
+              "package": "wisent-client 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "skarbiec_crypto",
+              "kind": "normal",
+              "package": "skarbiec-crypto 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-program",
+              "kind": "normal",
+              "package": "stado-program 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "stado-wait",
+              "kind": "normal",
+              "package": "stado-wait 0.2.4",
+              "platform": null
+            },
+            {
+              "alias": "bieg",
+              "kind": "dev",
+              "package": "wisent-runtime 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "adres",
+              "kind": "normal",
+              "package": "wisent-url 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "unikat",
+              "kind": "normal",
+              "package": "wisent-uuid 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": [
+            "default",
+            "integration"
+          ]
+        }
+      },
+      "version": "0.3.7"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-os 0.1.0",
+      "lib": {
+        "crate": "wisent_os",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "What Wisent programs ask of macOS and Linux: home and data directories, the host name, mapped files, stop signals, process memory, random bytes, scratch files, the trash and file watching"
+      },
+      "name": "wisent-os",
+      "source": {
+        "dir": "os",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "czas",
+              "kind": "normal",
+              "package": "wisent-time 0.1.0",
+              "platform": "cfg(target_os = \"linux\")"
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-rand 0.1.0",
+      "lib": {
+        "crate": "wisent_rand",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Random numbers: ChaCha and system generators, ranges, slices, distributions"
+      },
+      "name": "wisent-rand",
+      "source": {
+        "dir": "stado-rs/rand",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-tensor 0.1.0",
+      "lib": {
+        "crate": "wisent_tensor",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Tensory: tensors on the CPU: seven element types, the operations models use, gradients, safetensors and PyTorch checkpoints"
+      },
+      "name": "wisent-tensor",
+      "source": {
+        "dir": "tensor",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "jadra",
+              "kind": "normal",
+              "package": "wisent-metal-kernels 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tablica",
+              "kind": "normal",
+              "package": "wisent-npy 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "system",
+              "kind": "normal",
+              "package": "wisent-os 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "archiwum",
+              "kind": "normal",
+              "package": "wisent-zip 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-text 0.1.0",
+      "lib": {
+        "crate": "wisent_text",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "What Wisent programs do with text: patterns that find, capture, replace and split in linear time"
+      },
+      "name": "wisent-text",
+      "source": {
+        "dir": "text",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-time 0.1.0",
+      "lib": {
+        "crate": "wisent_time",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Wisent's dates, times, moments, zones (the IANA database carried) and periods"
+      },
+      "name": "wisent-time",
+      "source": {
+        "dir": "time",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-tokenizers 0.1.0",
+      "lib": {
+        "crate": "wisent_tokenizers",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Tokenizery: tokenizer.json pipelines of normalizer, pre-tokenizer, BPE/WordPiece/WordLevel/Unigram model, post-processor and decoder"
+      },
+      "name": "wisent-tokenizers",
+      "source": {
+        "dir": "tokenizers",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "baza64",
+              "kind": "normal",
+              "package": "wisent-base64 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tekst",
+              "kind": "normal",
+              "package": "wisent-text 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-transformers 0.1.0",
+      "lib": {
+        "crate": "wisent_transformers",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Transformatory: transformer models (BERT) on wisent-tensor"
+      },
+      "name": "wisent-transformers",
+      "source": {
+        "dir": "transformers",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "los",
+              "kind": "normal",
+              "package": "wisent-rand 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "neurony",
+              "kind": "normal",
+              "package": "wisent-nn 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "tensory",
+              "kind": "normal",
+              "package": "wisent-tensor 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-url 0.1.0",
+      "lib": {
+        "crate": "wisent_url",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "URLs as the WHATWG URL Standard reads them, percent-encoding and form encoding"
+      },
+      "name": "wisent-url",
+      "source": {
+        "dir": "url",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "tekst",
+              "kind": "normal",
+              "package": "wisent-text 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2021",
+      "examples": [],
+      "features": {
+        "serde": [
+          "dep:serde"
+        ]
+      },
+      "id": "wisent-uuid 0.1.0",
+      "lib": {
+        "crate": "wisent_uuid",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2021",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "UUIDs (RFC 9562) as every Wisent program names a run, a staging directory or a record: random version 4, name-based version 5 and custom version 8 values, written and read in their usual spellings, with the standard library alone",
+        "repository": "https://github.com/wisent-ai/stado"
+      },
+      "name": "wisent-uuid",
+      "source": {
+        "dir": "stado-rs/uuid",
+        "git": "https://github.com/wisent-ai/stado"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-web 0.1.0",
+      "lib": {
+        "crate": "wisent_web",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Pages and feeds read as a browser and a feed reader read them: HTML and XML trees, CSS selectors, articles, Markdown, robots.txt, RSS and Atom"
+      },
+      "name": "wisent-web",
+      "source": {
+        "dir": "web",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-zip 0.1.0",
+      "lib": {
+        "crate": "wisent_zip",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "ZIP archives read and written"
+      },
+      "name": "wisent-zip",
+      "source": {
+        "dir": "zip",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "kompresja",
+              "kind": "normal",
+              "package": "wisent-flate 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-client 0.1.0",
+      "lib": {
+        "crate": "wisent_client",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Klient: an HTTP client over wisent-net, async requests on threads of their own, and a blocking client"
+      },
+      "name": "wisent-client",
+      "source": {
+        "dir": "client",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "przyszle",
+              "kind": "normal",
+              "package": "wisent-futures 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "protokol",
+              "kind": "normal",
+              "package": "wisent-http 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "adres",
+              "kind": "normal",
+              "package": "wisent-url 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "dane",
+              "kind": "normal",
+              "package": "wisent-data 0.1.0",
+              "platform": null
+            },
+            {
+              "alias": "siec",
+              "kind": "normal",
+              "package": "wisent-net 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-futures 0.1.0",
+      "lib": {
+        "crate": "wisent_futures",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Przyszle: streams, stream and future combinators, channels between tasks, a thread executor, join!/select!/pin_mut!"
+      },
+      "name": "wisent-futures",
+      "source": {
+        "dir": "futures",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-http 0.1.0",
+      "lib": {
+        "crate": "wisent_http",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "HTTP vocabulary: methods, status codes, headers, request targets, requests and responses"
+      },
+      "name": "wisent-http",
+      "source": {
+        "dir": "http",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-runtime 0.1.0",
+      "lib": {
+        "crate": "wisent_runtime",
+        "crate_types": [
+          "lib"
+        ],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": false
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "Bieg, the fleet's async runtime: worker pool, poll(2) reactor, timers, io, net, sync, time, fs, process, signal"
+      },
+      "name": "wisent-runtime",
+      "source": {
+        "dir": "runtime",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [
+            {
+              "alias": "makra",
+              "kind": "normal",
+              "package": "wisent-runtime-macros 0.1.0",
+              "platform": null
+            }
+          ],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    },
+    {
+      "bins": [],
+      "build_script": null,
+      "edition": "2024",
+      "examples": [],
+      "features": {},
+      "id": "wisent-runtime-macros 0.1.0",
+      "lib": {
+        "crate": "wisent_runtime_macros",
+        "crate_types": [],
+        "edition": "2024",
+        "path": "src/lib.rs",
+        "proc_macro": true
+      },
+      "links": null,
+      "member": false,
+      "metadata": {
+        "description": "#[main] and #[test] for wisent-runtime"
+      },
+      "name": "wisent-runtime-macros",
+      "source": {
+        "dir": "runtime-macros",
+        "git": "https://github.com/wisent-ai/wisent-formats"
+      },
+      "tests": [],
+      "units": {
+        "target": {
+          "dependencies": [],
+          "features": []
+        }
+      },
+      "version": "0.1.0"
+    }
+  ],
+  "profile": {}
+}

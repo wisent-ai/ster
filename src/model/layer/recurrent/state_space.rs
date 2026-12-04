@@ -13,10 +13,11 @@
 //! The decode state is the convolution's last `kernel - 1` inputs and, for
 //! a scan, the scan state, kept in the cache's recurrent-state slot for the layer.
 
-use candle_core::{D, DType, IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder};
+use tensory::{D, DType, IndexOp, Tensor};
+use neurony::{Linear, Module, VarBuilder};
 
-use crate::model::{Cache, NormKind, ParameterNorm, Pass, StateSpaceSpec};
+use crate::lora::Site;
+use crate::model::{Cache, NormKind, ParameterNorm, Pass, Route, StateSpaceSpec, attention::project};
 
 use crate::model::layer::{
     norm::{Norm, NormSpec},
@@ -39,17 +40,22 @@ pub(in crate::model::layer) struct StateSpace {
     /// Jamba's `dt_layernorm`, `b_layernorm` and `c_layernorm`.
     parameter_norms: Option<[Norm; 3]>,
     spec: StateSpaceSpec,
+    /// The input and output projections' places and loaded adapters
+    /// (`state_in`, `state_out`).
+    sites: [Site; 2],
 }
 
 impl StateSpace {
     /// `builder` is the mixer's (`backbone.layers.{i}.mixer`, or Jamba's
-    /// `model.layers.{i}.mamba`).
+    /// `model.layers.{i}.mamba`); `sites` its input and output projections'
+    /// adapters.
     pub(in crate::model::layer) fn load(
         builder: VarBuilder<'_>,
         hidden: usize,
         eps: f64,
         spec: &StateSpaceSpec,
-    ) -> candle_core::Result<Self> {
+        sites: [Site; 2],
+    ) -> tensory::Result<Self> {
         let StateSpaceSpec {
             inner,
             state,
@@ -114,11 +120,13 @@ impl StateSpace {
                 _ => None,
             },
             spec: *spec,
+            sites,
         })
     }
 
     /// Mixes `hidden` `[batch, sequence, width]`, continuing from the
-    /// layer's saved state when the cache keeps one.
+    /// layer's saved state when the cache keeps one; `route` says whether
+    /// the projections' adapters apply.
     ///
     /// Every step is composed of ops with a backward pass, so the same code
     /// serves inference and training.
@@ -127,7 +135,8 @@ impl StateSpace {
         hidden: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+        route: Route,
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let StateSpaceSpec {
             inner,
@@ -138,7 +147,7 @@ impl StateSpace {
             ..
         } = self.spec;
         let dtype = hidden.dtype();
-        let projected = self.input.forward(hidden)?;
+        let projected = project(&self.input, self.sites[0].chosen().as_ref(), hidden, route)?;
         let stream = projected.narrow(2, 0, inner)?;
         let gate = projected.narrow(2, inner, inner)?;
 
@@ -163,7 +172,7 @@ impl StateSpace {
             self.convolution_bias.as_ref(),
             kernel,
         )?;
-        let stream = candle_nn::ops::silu(&convolved)?
+        let stream = neurony::ops::silu(&convolved)?
             .transpose(1, 2)?
             .contiguous()?;
 
@@ -172,7 +181,7 @@ impl StateSpace {
             .parameters
             .forward(&stream.to_dtype(dtype)?)?
             .to_dtype(DType::F32)?;
-        let normalise = |part: Tensor, which: usize| -> candle_core::Result<Tensor> {
+        let normalise = |part: Tensor, which: usize| -> tensory::Result<Tensor> {
             match (parameter_norm, &self.parameter_norms) {
                 (ParameterNorm::Bare(eps), _) => bare_rms(&part, eps),
                 // The stored scale is at the weights' dtype; the norm widens
@@ -213,8 +222,8 @@ impl StateSpace {
         if cache.use_kv_cache {
             cache.states[layer] = Some((next_history, scan));
         }
-        let gated = (scanned * candle_nn::ops::silu(&gate.to_dtype(DType::F32)?)?)?;
-        self.output.forward(&gated.to_dtype(dtype)?)
+        let gated = (scanned * neurony::ops::silu(&gate.to_dtype(DType::F32)?)?)?;
+        project(&self.output, self.sites[1].chosen().as_ref(), &gated.to_dtype(dtype)?, route)
     }
 }
 
@@ -229,7 +238,7 @@ pub(super) fn causal_convolution(
     taps: &Tensor,
     bias: Option<&Tensor>,
     kernel: usize,
-) -> candle_core::Result<(Tensor, Tensor)> {
+) -> tensory::Result<(Tensor, Tensor)> {
     let (batch, channels, sequence) = input.dims3()?;
     let input = input.to_dtype(DType::F32)?;
     let history = match history {
@@ -253,13 +262,13 @@ pub(super) fn causal_convolution(
 
 /// `log(1 + exp(x))`, written as `max(x, 0) + log(1 + exp(-|x|))` so a large
 /// step logit neither overflows nor loses its gradient.
-pub(super) fn softplus(input: &Tensor) -> candle_core::Result<Tensor> {
+pub(super) fn softplus(input: &Tensor) -> tensory::Result<Tensor> {
     input.relu()? + (input.abs()?.neg()?.exp()? + 1.0)?.log()?
 }
 
 /// An RMS norm with no scale, as Falcon-Mamba applies to the step and the
 /// input and output matrices.
-fn bare_rms(input: &Tensor, eps: f64) -> candle_core::Result<Tensor> {
+fn bare_rms(input: &Tensor, eps: f64) -> tensory::Result<Tensor> {
     let width = input.dim(D::Minus1)? as f64;
     let square = (input.sqr()?.sum_keepdim(D::Minus1)? / width)?;
     input.broadcast_div(&(square + eps)?.sqrt()?)
