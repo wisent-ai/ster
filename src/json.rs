@@ -9,23 +9,23 @@
 //! checkpoint, config or request can make writing one fail; a type that broke
 //! this would fail every run that writes it, which its first test shows.
 
-use serde::Serialize;
-use serde_json::Value;
+use dane::ToData;
+use dane::Value;
 
 /// What every expect below rests on, quoted from the module comment.
 const PLAIN: &str = "src/ holds no `impl Serialize` and no map keyed by anything but a string or an integer";
 
-/// `value`, owned or borrowed, as a JSON value.
-pub fn value<T: Serialize>(value: T) -> Value {
-    serde_json::to_value(value).expect(PLAIN)
+/// `value` as a JSON value.
+pub fn value<T: ToData + ?Sized>(value: &T) -> Value {
+    dane::to_value(value).expect(PLAIN)
 }
 
 /// `value` as indented JSON text.
-pub fn pretty<T: Serialize + ?Sized>(value: &T) -> String {
-    serde_json::to_string_pretty(value).expect(PLAIN)
+pub fn pretty<T: ToData + ?Sized>(value: &T) -> String {
+    dane::to_string_pretty(value).expect(PLAIN)
 }
 
 /// `value` as JSON text on one line.
-pub fn compact<T: Serialize + ?Sized>(value: &T) -> String {
-    serde_json::to_string(value).expect(PLAIN)
+pub fn compact<T: ToData + ?Sized>(value: &T) -> String {
+    dane::to_string(value).expect(PLAIN)
 }

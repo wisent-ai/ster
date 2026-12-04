@@ -1,5 +1,5 @@
-//! `--benchmark preference` (the `dpo`, `hugging-face-preferences` and
-//! `preferences-comparisons` sources): rows of `prompt`, `chosen` and `rejected`, the
+//! `--benchmark preference` (the `dpo` and `hugging-face-preferences`
+//! sources): rows of `prompt`, `chosen` and `rejected`, the
 //! shape TRL's DPO trainer and the Hugging Face preference datasets publish,
 //! as JSON Lines or a JSON list. The chosen answer is the positive side and
 //! the rejected one the negative, both asked the row's prompt, as every
@@ -7,7 +7,7 @@
 //! "content"}]`, the conversational form) is its last message's content, and
 //! the messages before it, when the row has no `prompt`, are the question.
 
-use serde_json::Value;
+use dane::Value;
 
 use super::pair;
 use crate::ContrastivePair;

@@ -4,7 +4,7 @@
 //! Steering needs hidden states and stays local; writing pair text does not,
 //! so the writer may be a hosted route.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use super::generator::Generator;
 use crate::{
@@ -191,8 +191,10 @@ pub fn synthesize(
             // what keeps the two sides matched on topic, wording, and length —
             // the only difference left between them is the trait.
             let pair = ContrastivePair {
+                prompt: None,
                 positive: format!("Question: {question}\nAnswer: {positive}"),
                 negative: format!("Question: {question}\nAnswer: {negative}"),
+                images: Vec::new(),
             };
             if index.insert(&pair).is_some() {
                 break 'attempt Outcome::Duplicate;

@@ -7,12 +7,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use anyhow::Result;
-use clap::{Args, CommandFactory, FromArgMatches, Parser};
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use argumenty::{Arguments, CommandLine};
+use dane::ToData;
+use dane::Value;
 use ster::{DeviceChoice, Precision, Runtime};
 
+mod cert;
 mod command;
 mod converse;
 mod decide;
@@ -25,25 +26,26 @@ pub(crate) mod input;
 mod model;
 mod onboarding;
 mod pairs;
+mod serve;
 #[path = "admin/star.rs"]
 pub(crate) mod star;
+#[path = "admin/support.rs"]
 pub(crate) mod support;
 #[path = "admin/telemetry.rs"]
 pub(crate) mod telemetry;
 pub(crate) mod tune;
-mod sharing;
 mod sources;
 mod vectors;
 mod workspace;
 
 use command::Command;
 
-#[derive(Debug, Parser)]
+#[derive(Debug, CommandLine)]
 #[command(
-    name = "ster",
+    name = ster::names::PROGRAM,
     version,
     about = "Understand, measure, and control model representations",
-    long_about = "Ster reads hidden representations from open-weight decoder models — Llama, Llama 4, Llama-Nemotron Super and Ultra, Mistral, Ministral 3, Mistral Large 3, Mixtral, Qwen2, Qwen2-MoE, Qwen3, Qwen3-MoE, Qwen3-Next, Qwen3.5, Qwen3.5-MoE, MiMo, MiMo-V2-Flash, MiMo-V2.5, Mellum, IQuest-Coder, IQuest-LoopCoder, HyperCLOVA X, Apertus, Solar Pro, Step1, openPangu-Embedded, openPangu-Ultra-MoE, Nanbeige, A.X-K1, K2-Horizon, LongCat-Flash, LongCat-Flash-Lite, Sarvam-30B, Sarvam-105B, Laguna, Muse Glimmer, PLaMo 3, HRM-Text, Inkling, Phi-2, Phi-3, PhiMoE, Granite, GraniteMoE, GraniteMoE Shared, Granite SWA, GraniteMoE SWA, Granite 4.0, StableLM, Starcoder2, Command R, Cohere2-MoE, Nemotron, Nemotron-H, Nemotron Puzzle, OLMo, OLMo 2, OLMo 3, OLMoE, FlexOlmo, OLMo Hybrid, EXAONE 3, EXAONE 4, K-EXAONE, InternLM2, InternLM3, Seed-OSS, Arcee, Arcee Trinity, Jais 2, Tele-FLM, ERNIE 4.5, ERNIE 4.5 MoE, MiniCPM, MiniCPM3, MiniMax-Text-01, MiniMax-M2, Orion, ChatGLM, GLM-4, GLM-4.5, GLM-4.7-Flash, GLM-5, GLM-5-Next, GPT-NeoX, Pythia, GPT-J, GPT-2, StarCoder, OPT, BLOOM, Falcon, Falcon-H1, MPT, DBRX, DeepSeek-MoE, DeepSeek-V2, DeepSeek-V3, DeepSeek-V3.2, DeepSeek-V4, Kimi-Linear, Kimi-K3, Step3, Step 3.5, GPT-OSS, Ling, Ling 2.5 and 3.0, Param2-MoE, Mamba, Falcon-Mamba, Mamba-2, Jamba, Bamba, Zamba2, LFM2, LFM2-MoE, HunYuan, HunYuan-MoE, HY V3, TeleChat2, TeleChat3, SmolLM3, Gemma, Gemma 2, VaultGemma, Gemma 3, Gemma 3n, Rnj-1 and Gemma 4 — trains steering directions from contrastive pairs, evaluates those directions, and applies them during generation."
+    long_about = concat!(ster::own_name!(), " reads hidden representations from open-weight decoder models — Llama, Llama 4, Llama-Nemotron Super and Ultra, Mistral, Ministral 3, Mistral Large 3, Mixtral, Qwen2, Qwen2-MoE, Qwen3, Qwen3-MoE, Qwen3-Next, Qwen3.5, Qwen3.5-MoE, MiMo, MiMo-V2-Flash, MiMo-V2.5, Mellum, IQuest-Coder, IQuest-LoopCoder, HyperCLOVA X, Apertus, Solar Pro, Step1, openPangu-Embedded, openPangu-Ultra-MoE, Nanbeige, A.X-K1, K2-Horizon, LongCat-Flash, LongCat-Flash-Lite, Sarvam-30B, Sarvam-105B, Laguna, Muse Glimmer, PLaMo 3, HRM-Text, Inkling, Phi-2, Phi-3, PhiMoE, Granite, GraniteMoE, GraniteMoE Shared, Granite SWA, GraniteMoE SWA, Granite 4.0, StableLM, Starcoder2, Command R, Cohere2-MoE, Nemotron, Nemotron-H, Nemotron Puzzle, OLMo, OLMo 2, OLMo 3, OLMoE, FlexOlmo, OLMo Hybrid, EXAONE 3, EXAONE 4, K-EXAONE, InternLM2, InternLM3, Seed-OSS, Arcee, Arcee Trinity, Jais 2, Tele-FLM, ERNIE 4.5, ERNIE 4.5 MoE, MiniCPM, MiniCPM3, MiniMax-Text-01, MiniMax-M2, Orion, ChatGLM, GLM-4, GLM-4.5, GLM-4.7-Flash, GLM-5, GLM-5-Next, GPT-NeoX, Pythia, GPT-J, GPT-2, StarCoder, OPT, BLOOM, Falcon, Falcon-H1, MPT, DBRX, DeepSeek-MoE, DeepSeek-V2, DeepSeek-V3, DeepSeek-V3.2, DeepSeek-V4, Kimi-Linear, Kimi-K3, Step3, Step 3.5, GPT-OSS, Ling, Ling 2.5 and 3.0, Param2-MoE, Mamba, Falcon-Mamba, Mamba-2, Jamba, Bamba, Zamba2, LFM2, LFM2-MoE, HunYuan, HunYuan-MoE, HY V3, TeleChat2, TeleChat3, SmolLM3, Gemma, Gemma 2, VaultGemma, Gemma 3, Gemma 3n, Rnj-1 and Gemma 4 — trains steering directions from contrastive pairs, evaluates those directions, and applies them during generation.")
 )]
 struct Cli {
     /// Print every answer as `path: value` lines for a person instead of
@@ -64,7 +66,7 @@ static STARTED: OnceLock<telemetry::Started> = OnceLock::new();
 
 /// Queue what this run did, as the user agreed, once its exit status is
 /// known; a run that never parsed a command reports nothing.
-pub(crate) fn finish(error: Option<&anyhow::Error>, status: i32) {
+pub(crate) fn finish(error: Option<&wisent_errors::Fault>, status: i32) {
     if let Some(started) = STARTED.get() {
         telemetry::finish(started, error, status);
     }
@@ -74,14 +76,14 @@ pub(crate) fn finish(error: Option<&anyhow::Error>, status: i32) {
 /// it parsed; `ster` before.
 pub(crate) fn shown() -> String {
     match STARTED.get() {
-        Some(started) => format!("ster {}", started.command),
-        None => "ster".to_owned(),
+        Some(started) => format!("{} {}", ster::names::PROGRAM, started.command),
+        None => ster::names::PROGRAM.to_owned(),
     }
 }
 
 /// Print one answer: the pretty JSON document, or with `--text` one
 /// `path: value` line per leaf field, nested keys joined with dots.
-pub(crate) fn answer<T: Serialize>(value: &T) -> Result<()> {
+pub(crate) fn answer<T: ToData>(value: &T) -> Result<()> {
     let document = ster::json::value(value);
     answer_document(&document)
 }
@@ -125,8 +127,8 @@ fn render(value: &Value, path: &str, lines: &mut String) {
     }
 }
 
-#[derive(Debug, Args, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Arguments, dane::FromData)]
+#[data(rename_all = "camelCase")]
 pub(crate) struct ModelArgs {
     /// Hugging Face model id or local model directory.
     #[arg(long)]
@@ -134,10 +136,11 @@ pub(crate) struct ModelArgs {
     /// Immutable Hugging Face revision; defaults to main.
     #[arg(long)]
     revision: Option<String>,
-    /// Runtime device: cpu, metal, or cuda. Parsed by clap, so an unknown
-    /// device is a usage error (exit 2) before anything loads.
+    /// Runtime device: cpu, metal, cuda (the first GPU) or cuda:N (the GPU
+    /// at N, counted from 0). Parsed by clap, so an unknown device is a
+    /// usage error (exit 2) before anything loads.
     #[arg(long, default_value = "cpu", value_parser = DeviceChoice::parse)]
-    #[serde(default = "input::default_device")]
+    #[data(default = "input::default_device")]
     device: DeviceChoice,
 }
 
@@ -191,6 +194,7 @@ pub(crate) fn run() -> Result<()> {
         Command::Tune { command } => matches!(
             command,
             tune::TuneCommand::Sft(_)
+                | tune::TuneCommand::Distill(_)
                 | tune::TuneCommand::Dpo(_)
                 | tune::TuneCommand::Bipo(_)
                 | tune::TuneCommand::Reward(_)
@@ -204,6 +208,7 @@ pub(crate) fn run() -> Result<()> {
         Command::Generate(args) => vectors::generate(args),
         Command::Extract(args) => vectors::extract(args),
         Command::Parity(args) => vectors::parity(args),
+        Command::Cert { command } => cert::run(command),
         Command::Onboarding(args) => vectors::onboarding(args),
         Command::Decide(args) => decide::decide(args),
         Command::Calibrate(args) => decide::calibrate(args),
@@ -219,6 +224,7 @@ pub(crate) fn run() -> Result<()> {
         Command::Doctor { check: Some(check), .. } => sources::doctor(check),
         Command::Doctor { json, check: None } => doctor::run(json),
         Command::Converse(args) => converse::run(args),
+        Command::Serve(args) => serve::run(args),
         Command::Sources(args) => sources::run(args),
         Command::Request { operation } => {
             let status = crate::request::run(&operation)?;
@@ -236,8 +242,8 @@ pub(crate) fn run() -> Result<()> {
 /// and the same usage error again, are frustration signals (wisent-errors
 /// docs/telemetry.md). The command is named from clap's own subcommand tree,
 /// never from the arguments, so no value the user typed is sent.
-fn refused_by_clap(error: clap::Error, started: Instant) -> ! {
-    use clap::error::ErrorKind;
+fn refused_by_clap(error: argumenty::Error, started: Instant) -> ! {
+    use argumenty::ErrorKind;
     let command = subcommand_words(&std::env::args().skip(1 /* https://doc.rust-lang.org/std/env/fn.args.html */).collect::<Vec<_>>());
     if telemetry::reports(&command) {
         let telemetry = telemetry::telemetry();

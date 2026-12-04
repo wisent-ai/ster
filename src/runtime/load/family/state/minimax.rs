@@ -1,6 +1,8 @@
 //! MiniMax-Text-01 and MiniMax-M2.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Architecture, ExpertLayout, LightningForm, LightningSpec, QueryKeyNorm, ScaledResiduals,
@@ -99,18 +101,18 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["shared_intermediate_size"],
-                    "{} declares shared experts (shared_intermediate_size); Ster implements MiniMax-Text-01 with routed experts only",
+                    "{} declares shared experts (shared_intermediate_size); {NAME} implements MiniMax-Text-01 with routed experts only",
                     path.display()
                 );
             }
             // The release's keys first, Transformers' after; one when unstated.
-            let read = |[release_key, transformers_key]: [&str; 2]| -> anyhow::Result<f64> {
+            let read = |[release_key, transformers_key]: [&str; 2]| -> wisent_errors::Fallible<f64> {
                 match number(raw, release_key, path)? {
                     Some(stated) => Ok(stated),
                     None => number_or(raw, transformers_key, 1.0, path),
                 }
             };
-            let pair = |alpha: [&str; 2], beta: [&str; 2]| -> anyhow::Result<(f64, f64)> {
+            let pair = |alpha: [&str; 2], beta: [&str; 2]| -> wisent_errors::Fallible<(f64, f64)> {
                 Ok((read(alpha)?, read(beta)?))
             };
             architecture.lightning = Some(LightningSpec {
@@ -161,7 +163,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["attn_type_list", "shared_intermediate_size"],
-                    "{} declares lightning-attention layers (attn_type_list 0) or shared experts (shared_intermediate_size); Ster implements MiniMax-M2 with full attention everywhere and routed experts only",
+                    "{} declares lightning-attention layers (attn_type_list 0) or shared experts (shared_intermediate_size); {NAME} implements MiniMax-M2 with full attention everywhere and routed experts only",
                     path.display()
                 );
             }
@@ -176,7 +178,7 @@ pub(in crate::runtime::load::family) fn configure(
                         Unimplemented,
                         in raw,
                         ["qk_norm_type"],
-                        "{} declares qk_norm_type {other:?}; Ster implements per_layer and per_head",
+                        "{} declares qk_norm_type {other:?}; {NAME} implements per_layer and per_head",
                         path.display()
                     ),
                 };
@@ -197,7 +199,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["scoring_func"],
-                    "{} declares scoring_func {other:?}; Ster implements softmax and sigmoid expert scores",
+                    "{} declares scoring_func {other:?}; {NAME} implements softmax and sigmoid expert scores",
                     path.display()
                 ),
             };
@@ -209,7 +211,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

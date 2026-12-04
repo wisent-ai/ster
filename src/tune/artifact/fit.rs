@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::Result;
-use candle_core::Tensor;
-use candle_transformers::models::llama::Config;
+use wisent_errors::Fallible as Result;
+use tensory::Tensor;
+use transformatory::models::llama::Config;
 use wisent_errors::Cause;
 
 use crate::failures::{
@@ -38,7 +38,7 @@ pub(crate) struct Source {
 }
 
 impl Fit<'_> {
-    fn refuse(&self, cause: &'static Cause, values: &[(&str, &str)]) -> anyhow::Error {
+    fn refuse(&self, cause: &'static Cause, values: &[(&str, &str)]) -> wisent_errors::Fault {
         let path = self.path.display().to_string();
         let mut all = vec![("step", self.step), ("path", path.as_str()), ("model", self.model)];
         all.extend_from_slice(values);
@@ -121,7 +121,6 @@ impl Fit<'_> {
                     &[
                         ("target", target.name()),
                         ("layer", &layer.to_string()),
-                        ("targets", target.name()),
                     ],
                 )
             })
@@ -186,8 +185,8 @@ impl Fit<'_> {
         layer: usize,
         name: &str,
         shape: &[usize],
-        error: candle_core::Error,
-    ) -> anyhow::Error {
+        error: tensory::Error,
+    ) -> wisent_errors::Fault {
         let path = self.path.display().to_string();
         let detail = error.to_string();
         let cause = if crate::failures::shapes_differ(&error) {

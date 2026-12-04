@@ -2,8 +2,8 @@
 //! (inputs first, or columns interleaved), so each expert's projections are
 //! laid out once at load.
 
-use candle_core::Tensor;
-use candle_nn::{Linear, VarBuilder, linear_no_bias};
+use tensory::Tensor;
+use neurony::{Linear, VarBuilder, linear_no_bias};
 
 use crate::model::MixtureOfExperts;
 
@@ -17,7 +17,7 @@ pub(super) fn gpt_oss(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("mlp");
     let stacked = block.pp("experts");
@@ -26,10 +26,10 @@ pub(super) fn gpt_oss(
     let down = stacked.get((count, intermediate, hidden), "down_proj")?;
     let down_bias = stacked.get((count, hidden), "down_proj_bias")?;
     let experts = (0..count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             let paired = gate_up.get(expert)?.reshape((hidden, intermediate, 2))?;
             let paired_bias = gate_up_bias.get(expert)?.reshape((intermediate, 2))?;
-            let column = |slot: usize| -> candle_core::Result<Linear> {
+            let column = |slot: usize| -> tensory::Result<Linear> {
                 Ok(Linear::new(
                     paired.narrow(2, slot, 1)?.squeeze(2)?.t()?.contiguous()?,
                     Some(paired_bias.narrow(1, slot, 1)?.squeeze(1)?.contiguous()?),
@@ -44,8 +44,8 @@ pub(super) fn gpt_oss(
                 )),
             })
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
-    Ok((candle_nn::linear(hidden, count, block.pp("router"))?, experts))
+        .collect::<tensory::Result<Vec<_>>>()?;
+    Ok((neurony::linear(hidden, count, block.pp("router"))?, experts))
 }
 
 /// DBRX: `ffn.experts.mlp.w1` (gate) and `v1` (up) `[experts · width,
@@ -56,14 +56,14 @@ pub(super) fn dbrx(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("ffn");
     let mlp = block.pp("experts").pp("mlp");
     let stacked = |name: &str| mlp.get((count * intermediate, hidden), name);
     let (gate, up, down) = (stacked("w1")?, stacked("v1")?, stacked("w2")?);
     let experts = (0..count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             let rows = |tensor: &Tensor| tensor.narrow(0, expert * intermediate, intermediate);
             Ok(Expert {
                 gate: Some(Linear::new(rows(&gate)?, None)),
@@ -71,7 +71,7 @@ pub(super) fn dbrx(
                 down: Some(Linear::new(rows(&down)?.t()?.contiguous()?, None)),
             })
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     let router = linear_no_bias(hidden, count, block.pp("router").pp("layer"))?;
     Ok((router, experts))
 }
@@ -83,16 +83,16 @@ pub(super) fn llama4(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("feed_forward");
     let stacked = block.pp("experts");
     let gate_up = stacked.get((count, hidden, 2 * intermediate), "gate_up_proj")?;
     let down = stacked.get((count, intermediate, hidden), "down_proj")?;
     let experts = (0..count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             let columns = gate_up.get(expert)?;
-            let half = |start: usize| -> candle_core::Result<Linear> {
+            let half = |start: usize| -> tensory::Result<Linear> {
                 Ok(Linear::new(
                     columns.narrow(1, start, intermediate)?.t()?.contiguous()?,
                     None,
@@ -104,6 +104,6 @@ pub(super) fn llama4(
                 down: Some(Linear::new(down.get(expert)?.t()?.contiguous()?, None)),
             })
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     Ok((linear_no_bias(hidden, count, block.pp("router"))?, experts))
 }

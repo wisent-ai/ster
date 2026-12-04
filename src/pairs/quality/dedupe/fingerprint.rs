@@ -5,12 +5,9 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use blake2::{
-    Blake2bVar,
-    digest::{Update, VariableOutput},
-};
-use regex::Regex;
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+use skarbiec_crypto::sha::blake2b;
+use tekst::Regex;
+use tekst::{is_combining_mark, Normalize};
 
 use super::DedupeOptions;
 
@@ -20,8 +17,9 @@ use super::DedupeOptions;
 /// https://research.google/pubs/detecting-near-duplicates-for-web-crawling/
 pub(crate) const SIMHASH_BIT_WIDTH: u32 = 64;
 
-/// The Python `BLAKE2B_DIGEST_SIZE`: an 8-byte, i.e. 64-bit, digest.
-const BLAKE2B_DIGEST_SIZE: usize = 8;
+/// The Python `BLAKE2B_DIGEST_SIZE`: a digest as wide as the fingerprint,
+/// in bytes, so it reads as one `u64`.
+const BLAKE2B_DIGEST_SIZE: usize = (SIMHASH_BIT_WIDTH / u8::BITS) as usize;
 
 /// Ported `_default_stopwords()`.
 ///
@@ -187,15 +185,8 @@ fn char_features(text: &str, char_ngram: usize) -> BTreeMap<String, f64> {
 /// Stable 64-bit feature hash: BLAKE2b with an 8-byte digest, read big-endian.
 ///
 /// The digest length is a BLAKE2b parameter-block field rather than a
-/// truncation, so `Blake2bVar::new(8)` reproduces `hashlib.blake2b(digest_size=8)`
+/// truncation, so `blake2b::<8>` reproduces `hashlib.blake2b(digest_size=8)`
 /// byte for byte.
 fn hash64(value: &str) -> u64 {
-    let mut hasher =
-        Blake2bVar::new(BLAKE2B_DIGEST_SIZE).expect("8 is a valid blake2b digest size");
-    hasher.update(value.as_bytes());
-    let mut digest = [0u8; BLAKE2B_DIGEST_SIZE];
-    hasher
-        .finalize_variable(&mut digest)
-        .expect("digest buffer is exactly the configured size");
-    u64::from_be_bytes(digest)
+    u64::from_be_bytes(blake2b::<BLAKE2B_DIGEST_SIZE>(value))
 }

@@ -2,7 +2,7 @@
 //! key-value head: each projection's rows are gathered, a copy made once at
 //! load.
 
-use candle_nn::{Linear, VarBuilder};
+use neurony::{Linear, VarBuilder};
 
 use super::super::super::{Architecture, layer::projection};
 use super::Shape;
@@ -16,7 +16,7 @@ pub(super) fn grouped(
     architecture: &Architecture,
     input: usize,
     shape: Shape,
-) -> candle_core::Result<(Linear, Linear, Linear)> {
+) -> tensory::Result<(Linear, Linear, Linear)> {
     let Shape {
         heads,
         key_value_heads,
@@ -39,7 +39,7 @@ pub(super) fn grouped(
     } else {
         None
     };
-    let part = |start: usize, count: usize| -> candle_core::Result<Linear> {
+    let part = |start: usize, count: usize| -> tensory::Result<Linear> {
         let width = key_value_heads * count * head_dim;
         Ok(Linear::new(
             weight
@@ -62,7 +62,7 @@ pub(super) fn paired_key_value(
     architecture: &Architecture,
     input: usize,
     shape: Shape,
-) -> candle_core::Result<(Linear, Linear, Linear)> {
+) -> tensory::Result<(Linear, Linear, Linear)> {
     let names = architecture.names;
     let bias = architecture.query_key_value_bias;
     let Shape {
@@ -81,7 +81,7 @@ pub(super) fn paired_key_value(
     } else {
         None
     };
-    let part = |slot: usize| -> candle_core::Result<Linear> {
+    let part = |slot: usize| -> tensory::Result<Linear> {
         Ok(Linear::new(
             paired
                 .narrow(1, slot, 1)?

@@ -1,0 +1,54 @@
+{#- The Wisent conversation format: docs/guide/models/chat-format.md. -#}
+{%- set opens_with_system = messages | length > 0 and messages[0].role == 'system' %}
+{%- if tools %}
+{{- '<|im_start|><|system|>\n' }}
+{%- if opens_with_system %}
+{{- messages[0].content ~ '\n\n' }}
+{%- endif %}
+{{- '# Tools\n\nYou may call one or more functions. Their declarations, one JSON object per line:\n<tools>' }}
+{%- for tool in tools %}
+{{- '\n' ~ (tool | tojson) }}
+{%- endfor %}
+{{- '\n</tools>\n\nTo call a function, write its name and arguments as one JSON object between the call markers:\n<tool_call>\n{"name": <function-name>, "arguments": <arguments-object>}\n</tool_call><|im_end|>\n' }}
+{%- elif opens_with_system %}
+{{- '<|im_start|><|system|>\n' ~ messages[0].content ~ '<|im_end|>\n' }}
+{%- endif %}
+{%- for message in messages %}
+{%- if message.role == 'system' %}
+{%- if not loop.first %}
+{{- raise_exception('a system turn may only open the conversation') }}
+{%- endif %}
+{%- elif message.role == 'user' or message.role == 'tool' %}
+{{- '<|im_start|><|' ~ message.role ~ '|>\n' ~ message.content ~ '<|im_end|>\n' }}
+{%- elif message.role == 'assistant' %}
+{{- '<|im_start|><|assistant|>\n' }}
+{%- if message.reasoning_content is string %}
+{{- '<think>\n' ~ message.reasoning_content ~ '\n</think>\n\n' }}
+{%- endif %}
+{%- set said = message.content is string and message.content | length > 0 %}
+{%- if said %}
+{{- message.content }}
+{%- endif %}
+{%- if message.tool_calls %}
+{%- for call in message.tool_calls %}
+{%- set function = call.function if call.function is defined else call %}
+{%- if said or not loop.first %}
+{{- '\n' }}
+{%- endif %}
+{{- '<tool_call>\n{"name": ' ~ (function.name | tojson) ~ ', "arguments": ' }}
+{%- if function.arguments is string %}
+{{- function.arguments }}
+{%- else %}
+{{- function.arguments | tojson }}
+{%- endif %}
+{{- '}\n</tool_call>' }}
+{%- endfor %}
+{%- endif %}
+{{- '<|im_end|>\n' }}
+{%- else %}
+{{- raise_exception('the Wisent chat format has no role ' ~ message.role) }}
+{%- endif %}
+{%- endfor %}
+{%- if add_generation_prompt %}
+{{- '<|im_start|><|assistant|>\n' }}
+{%- endif -%}

@@ -18,9 +18,9 @@
 
 use std::{num::FpCategory, path::Path};
 
-use anyhow::Result;
-use candle_core::{DType, Device};
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use tensory::{DType, Device};
+use dane::ToData;
 
 use crate::failures::{file, refuse, workflow::parity as causes};
 use crate::runtime::Runtime;
@@ -36,8 +36,8 @@ const DEFAULT_TENSOR: &str = "hidden_states";
 /// How far Ster's states lie from one record's reference states, or from
 /// every record's together. The cosines are `None` when no compared position
 /// had a nonzero state on both sides, so nothing was measured.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, ToData)]
+#[data(rename_all = "camelCase")]
 pub struct ParityMeasure {
     pub positions: usize,
     pub relative_error: f64,
@@ -47,17 +47,17 @@ pub struct ParityMeasure {
     pub smallest_cosine: Option<f64>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, ToData)]
+#[data(rename_all = "camelCase")]
 pub struct ParityRecord {
     pub hidden: String,
     pub tokens: usize,
-    #[serde(flatten)]
+    #[data(flatten)]
     pub measure: ParityMeasure,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, ToData)]
+#[data(rename_all = "camelCase")]
 pub struct ParityReport {
     pub model: String,
     pub model_revision: Option<String>,

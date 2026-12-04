@@ -12,9 +12,12 @@ SCRATCH="$PWD/target/real-tests/sources/$1-$RUN"
 mkdir -p "$SCRATCH/home" "$SCRATCH/config"
 SCRATCH=$(cd "$SCRATCH" && pwd -P)
 REPORT="$SCRATCH/report.txt"
-export HOME="$SCRATCH/home" XDG_CONFIG_HOME="$SCRATCH/config" XDG_STATE_HOME="$SCRATCH/state" XDG_DATA_HOME="$SCRATCH/data"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
+# The run's own environment (tests/support/isolated.sh), rooted in the scratch directory.
+ROOT=$SCRATCH
+. tests/support/isolated.sh
+export XDG_CONFIG_HOME="$SCRATCH/config" XDG_STATE_HOME="$SCRATCH/state" XDG_DATA_HOME="$SCRATCH/data"
 
 fail() {
   echo "FAIL: $*" | tee -a "$REPORT" >&2
@@ -24,18 +27,17 @@ run() {
   expected=$1
   shift
   set +e
-  out=$("$BIN" "$@" 2>"$SCRATCH/stderr" </dev/null)
+  out=$(isolated "$BIN" "$@" 2>"$SCRATCH/stderr" </dev/null)
   status=$?
   set -e
-  err=$(cat "$SCRATCH/stderr")
+  err=$(unwaited <"$SCRATCH/stderr")
   printf '$ %s %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$PROGRAM" "$*" "$status" "$out" "$err" >>"$REPORT"
   [ "$status" -eq "$expected" ] || fail "$PROGRAM $* exited $status, expected $expected: $err"
 }
+# said PART...: standard error, its wait lines left out, is the PARTs with one hole
+# between each two (`holed`, tests/support/isolated.sh); one PART is it whole.
 said() {
-  case "$err" in
-    *"$1"*) ;;
-    *) fail "expected '$1' in the refusal, got: $err" ;;
-  esac
+  holed "$err" "$@" || fail "expected the refusal '$*', got: $err"
 }
 # The whole of what the binary said on standard error: the sentence it must be, every word.
 said_exactly() {
@@ -50,7 +52,7 @@ usage_refused() {
 }
 # The files under the run's home and XDG directories, one path a line: what a run kept.
 kept_files() {
-  find "$HOME" "$XDG_CONFIG_HOME" "$SCRATCH/state" "$SCRATCH/data" -type f 2>/dev/null | sort
+  find "$ROOT/home" "$XDG_CONFIG_HOME" "$SCRATCH/state" "$SCRATCH/data" -type f 2>/dev/null | sort
 }
 # The digest of a file a run reads, which no run may change.
 digest() { cksum "$1"; }

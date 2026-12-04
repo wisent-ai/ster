@@ -1,8 +1,8 @@
 //! Padding is measured by row lengths, never by token value: T5's decoder
 //! start token may also be its padding token and must remain visible.
 
-use anyhow::Result;
-use candle_core::{Device, Tensor};
+use wisent_errors::Fallible as Result;
+use tensory::{Device, Tensor};
 
 use crate::failures::model::t5::{
     PADDING_NONE, PADDING_OUTSIDE, inconsistent, overflow, unreserved,

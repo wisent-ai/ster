@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::Activation;
 use crate::runtime::load::family::read::{number, number_or, text};
@@ -41,7 +43,7 @@ pub(in crate::runtime::load::family) fn activation(
             Unimplemented,
             in raw,
             ["hidden_act"],
-            "{} declares hidden_act \"xielu\" for its {model_type} feed-forward; Ster runs xIELU on Apertus' dense feed-forward, whose mlp.act_fn holds its parameters",
+            "{} declares hidden_act \"xielu\" for its {model_type} feed-forward; {NAME} runs xIELU on Apertus' dense feed-forward, whose mlp.act_fn holds its parameters",
             path.display()
         ),
         // Kimi-K3's: `activation_situ_beta`, one when absent or zero, and
@@ -58,7 +60,7 @@ pub(in crate::runtime::load::family) fn activation(
             Unimplemented,
             in raw,
             ["hidden_act", "hidden_activation", "activation_function", "mlp_hidden_act"],
-            "{} declares hidden_act {other:?} for its {model_type} feed-forward; Ster implements silu, gelu, gelu_pytorch_tanh, gelu_new, gelu_fast, relu, relu2, xielu and situ",
+            "{} declares hidden_act {other:?} for its {model_type} feed-forward; {NAME} implements silu, gelu, gelu_pytorch_tanh, gelu_new, gelu_fast, relu, relu2, xielu and situ",
             path.display()
         ),
     }

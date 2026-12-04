@@ -3,13 +3,13 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use ster::{Precision, workflow};
 
 use super::super::{ModelArgs, answer};
 
 /// `ster parity`
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(in super::super) struct ParityArgs {
     #[command(flatten)]
     model: ModelArgs,
@@ -23,10 +23,7 @@ pub(in super::super) struct ParityArgs {
     /// on both sides.
     #[arg(long)]
     input: PathBuf,
-    /// Dtype the base weights are mapped at: f32, f16, or bf16. The states
-    /// are compared in F32 either way; this is the width Ster computed them
-    /// in. bf16 needs --device metal.
-    #[arg(long, default_value = "f32", value_parser = Precision::parse)]
+    #[arg(long, default_value = "f32", value_parser = Precision::parse, help = concat!("Dtype the base weights are mapped at: f32, f16, or bf16. The states are compared in F32 either way; this is the width ", ster::own_name!(), " computed them in. bf16 needs --device metal or cuda"))]
     precision: Precision,
 }
 

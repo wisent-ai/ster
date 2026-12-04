@@ -1,6 +1,8 @@
 //! Gemma 1, 2 and 3, VaultGemma and Rnj-1.5.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{Activation, Architecture, Names, QueryKeyNorm};
 use crate::runtime::load::family::At;
@@ -72,7 +74,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in at.raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

@@ -17,8 +17,8 @@ mod run;
 #[path = "mixing/shared.rs"]
 pub(super) mod shared;
 
-use candle_core::Tensor;
-use candle_nn::{Linear, VarBuilder, linear, linear_no_bias};
+use tensory::Tensor;
+use neurony::{Linear, VarBuilder, linear, linear_no_bias};
 
 use super::{Activation, deepseek4::HyperConnection, depth::DepthMixes};
 use block::Block;
@@ -33,7 +33,7 @@ pub(super) fn projection(
     bias: bool,
     conv1d: bool,
     builder: VarBuilder<'_>,
-) -> candle_core::Result<Linear> {
+) -> tensory::Result<Linear> {
     if conv1d {
         let weight = builder
             .get((inputs, outputs), "weight")?

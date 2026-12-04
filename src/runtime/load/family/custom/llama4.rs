@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertLayout, Names, QueryKeyNorm, QueryTemperature, Scoring, SharedExpert,
@@ -39,7 +39,7 @@ pub(in crate::runtime::load::family) fn llama4_temperature(
     layers: usize,
     path: &Path,
 ) -> Result<Option<QueryTemperature>> {
-    stated::<&serde_json::Map<String, Value>>(raw, "llama_4_scaling", path)?;
+    stated::<&dane::Map<String, Value>>(raw, "llama_4_scaling", path)?;
     let read = |key: &str| -> Result<Option<f64>> {
         if let Some(value) = number(raw, &format!("llama_4_scaling.{key}"), path)? {
             return Ok(Some(value));

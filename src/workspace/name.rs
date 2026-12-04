@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{refuse, workspace::import};
 

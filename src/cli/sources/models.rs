@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use ster::runtime::{Checkpoint, Layout};
 
 pub(super) const MODELS: &[(&str, &str)] = &[

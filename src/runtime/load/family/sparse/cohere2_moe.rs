@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{Architecture, ExpertLayout, NormKind, Scoring, SharedExpert, SharedForm};
 use crate::runtime::load::family::experts::experts;
@@ -35,7 +37,7 @@ pub(in crate::runtime::load::family) fn cohere2_moe(
             Unimplemented,
             in raw,
             ["use_qk_norm"],
-            "{} declares use_qk_norm; Ster implements Cohere2-MoE without query and key norms",
+            "{} declares use_qk_norm; {NAME} implements Cohere2-MoE without query and key norms",
             path.display()
         );
     }
@@ -44,7 +46,7 @@ pub(in crate::runtime::load::family) fn cohere2_moe(
             Unimplemented,
             in raw,
             ["use_gated_activation"],
-            "{} declares use_gated_activation false; Ster implements Cohere2-MoE's gated feed-forward",
+            "{} declares use_gated_activation false; {NAME} implements Cohere2-MoE's gated feed-forward",
             path.display()
         );
     }
@@ -91,7 +93,7 @@ pub(in crate::runtime::load::family) fn cohere2_moe(
                         Unimplemented,
                         in raw,
                         ["mlp_layer_types"],
-                        "{} declares layer {layer}'s feed-forward as {other:?}; Ster implements dense and sparse",
+                        "{} declares layer {layer}'s feed-forward as {other:?}; {NAME} implements dense and sparse",
                         path.display()
                     ),
                 }
@@ -129,7 +131,7 @@ pub(in crate::runtime::load::family) fn cohere2_moe(
             Unimplemented,
             in raw,
             ["expert_selection_fn"],
-            "{} declares expert_selection_fn {other:?}; Ster implements sigmoid and softmax expert scores",
+            "{} declares expert_selection_fn {other:?}; {NAME} implements sigmoid and softmax expert scores",
             path.display()
         ),
     };
@@ -149,7 +151,7 @@ pub(in crate::runtime::load::family) fn cohere2_moe(
                 Unimplemented,
                 in raw,
                 ["shared_expert_combination_strategy"],
-                "{} declares shared_expert_combination_strategy {other:?}; Ster implements sum and average",
+                "{} declares shared_expert_combination_strategy {other:?}; {NAME} implements sum and average",
                 path.display()
             ),
         };

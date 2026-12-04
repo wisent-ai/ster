@@ -5,9 +5,9 @@
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
+use dane::Value;
 
 use super::request::{Question, Request};
 use crate::failures::{
@@ -23,14 +23,14 @@ const ROLE: &str = "the labelled example set";
 
 /// Labelled decisions a calibration is fitted on: each example is a request
 /// plus the answer a person gave to some or all of its questions.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, FromData, ToData)]
 pub struct ExampleSet {
     pub examples: Vec<Example>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, FromData, ToData)]
 pub struct Example {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub request: Request,
     /// Question id to the correct answer: an option name for a choice, a
     /// level index for a score, `true` or `false` for a noul.
@@ -41,9 +41,13 @@ impl ExampleSet {
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path)
             .map_err(|error| file::read::refusal_or(&EXAMPLES_MISSING, ROLE, path, &error))?;
-        let set: Self = serde_json::from_slice(&bytes)
+        let mut set: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(ROLE, EXAMPLES_FORM, path, &error))?;
         set.validate_from(&format!("{} ({})", path.display(), file::state(path)))?;
+        // A relative image path is read from the set's own directory.
+        for example in &mut set.examples {
+            example.request.resolve_images(path)?;
+        }
         Ok(set)
     }
 

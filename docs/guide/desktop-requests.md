@@ -20,13 +20,13 @@ a body that leaves one out is refused before anything runs, naming it:
 
 | Operation | CLI command it mirrors |
 |---|---|
-| `vector/train`, `vector/optimize`, `vector/curve`, `vector/evaluate`, `vector/inspect`, `vector/compare`, `vector/project`, `vector/score`, `vector/ablate`, `generate`, `extract`, `parity` | the [steering](steering.md) commands (`vector/curve` takes `pairs`, `method`, `holdout`, `sizes` and optional `layers`; `vector/compare` takes `artifacts`, two or more paths, `clusters` and optional `layers`; `vector/project` takes `pairs`, `vector`, `layer`, `strength` and `components`; `vector/score` takes `vector`, `layer` and `text`; `vector/ablate` takes `model`, `vector`, `strength` and `output`; `generate` takes its steering as `steering: [{"vector", "strength"}]`; `parity` takes `model` and `input`) |
+| `vector/train`, `vector/optimize`, `vector/curve`, `vector/evaluate`, `vector/inspect`, `vector/compare`, `vector/project`, `vector/score`, `vector/ablate`, `vector/iti`, `vector/sae-feature`, `vector/sae-rank`, `generate`, `extract`, `parity` | the [steering](steering/README.md) commands (`vector/curve` takes `pairs`, `method`, `holdout`, `sizes` and optional `layers`; `vector/compare` takes `artifacts`, two or more paths, `clusters` and optional `layers`; `vector/project` takes `pairs`, `vector`, `layer`, `strength` and `components`; `vector/score` takes `vector`, `layer` and `text`; `vector/ablate` takes `model`, `vector`, `strength` and `output`; `vector/iti` takes `pairs`, `output`, `heads`, `holdout` and optional `layers`; `vector/sae-feature` takes `sae`, `layer`, `feature`, `output` and optional `saePath`, `saeRevision`; `vector/sae-rank` takes `sae`, `pairs`, `layer`, `top` and the same optional fields; `generate` takes its steering as `steering: [{"vector", "strength"}]`; `parity` takes `model` and `input`) |
 | `decide`, `calibrate` | [`ster decide`](decisions.md), [`ster calibrate`](decisions/calibration.md) |
 | `workspace/import`, `workspace/show`, `workspace/select`, `workspace/remove` | `ster workspace import`, `show`, `select`, `remove` (`select` and `remove` take the set's `id`; all three answer `ster workspace show`'s document) |
 | `model/fixture/create`, `model/tokenizer/create` | `ster model fixture create`, `ster model tokenizer create`; each takes `from` and `output`, refuses unknown request fields, and returns its actual native artifact and consumer-verification report. See [fixtures](models/fixtures.md) and [tokenizers](models/tokenizers.md). |
-| `pairs/import`, `pairs/inspect`, `pairs/merge`, `pairs/save`, `pairs/synthesize` | the [pair-set](pair-sets.md) commands (`pairs/import` takes `benchmark`, `source`, `output`, `seed` and optional `examples`, `count`, `traitName`, and for `benchmark: "choices"` the row fields `question`, `choices`, `answer`, `answerForm` and `labels`; it answers `ster pairs import`'s document with the skipped-row report; `pairs/merge` takes `sources`, two or more paths, `traitName` and `output`) |
-| `tune/sft`, `tune/dpo`, `tune/bipo`, `tune/reward`, `tune/grpo`, `tune/decide`, `tune/merge`, `tune/export`, `tune/evaluate`, `tune/inspect` | the [training](tuning/objectives.md) and [adapter](tuning/adapters.md) commands; tuning bodies deserialize into the actual CLI argument types, not a second request schema |
-| `errors/list`, `errors/show` | `ster errors list`, `ster errors show` (`errors/show` takes the functionality's `id`); see [How Ster fails](errors.md) |
+| `pairs/import`, `pairs/inspect`, `pairs/merge`, `pairs/save`, `pairs/synthesize` | the [pair-set](pair-sets/README.md) commands (`pairs/import` takes `benchmark`, `source`, `output`, `seed` and optional `examples`, `count`, `traitName`, and for `benchmark: "choices"` the row fields `question`, `choices`, `answer`, `answerForm` and `labels`; it answers `ster pairs import`'s document with the skipped-row report; `pairs/merge` takes `sources`, two or more paths, `traitName` and `output`) |
+| `tune/sft`, `tune/distill`, `tune/reft`, `tune/dpo`, `tune/bipo`, `tune/reward`, `tune/grpo`, `tune/decide`, `tune/merge`, `tune/export`, `tune/import`, `tune/evaluate`, `tune/inspect` | the [training](tuning/objectives/README.md) and [adapter](tuning/adapters.md) commands; tuning bodies deserialize into the actual CLI argument types, not a second request schema |
+| `ster request errors/list`, `ster request errors/show` | `ster errors list`, `ster errors show` (the show request takes the functionality's `id`); see [How Ster fails](errors.md) |
 | `star/status`, `star/dismiss`, `star/reset` | `ster star status`, `dismiss`, `reset`; no fields; a refusal is `ster.star`'s cause, naming the state file |
 | `doctor` | `ster doctor --json`: completes with `{"findings": [...], "status": 0 or 1}` even when a functionality fails, so the desktop's Diagnosis screen shows every finding |
 | `telemetry/status`, `telemetry/set`, `telemetry/show`, `telemetry/flush`, `telemetry/events` | `ster telemetry status`, `on`/`off`, `show`, `flush`, `events`: what the Settings and What Ster Sends windows show and change; `telemetry/set` takes `level` (`off`, `errors` or `usage`); `telemetry/show` answers `{"events": [...]}`, every waiting event exactly as it will go, the same object `ster telemetry show` prints; `telemetry/events` answers `{"events": [...]}`, the list `ster telemetry events` prints; a refusal carries the cause wisent-errors' telemetry declared |
@@ -43,7 +43,11 @@ Each trainer requires `model`, its input path and `output`, plus
 Warmup is always explicit, including a run that wants no warmup.
 The categorical defaults remain the declared CLI choices: CPU, full precision,
 automatic chat formatting, all layers, query/value projections, DPO loss and
-length reward where those fields apply.
+length reward where those fields apply. Every trainer takes an optional
+`maxGradNorm`, the bound each step's whole gradient is clipped to (absent:
+unclipped). `tune/grpo` takes an optional `environment` address, which plays
+the user and pays each turn in place of `reward` and `userModel`; with it the
+`reward` field is not read, so leave it out.
 
 | Operation | Additional required fields | Result |
 |---|---|---|
@@ -51,7 +55,7 @@ length reward where those fields apply.
 | `tune/dpo` | `pairs`, `rank`, `alpha`, `beta`, `epochs`, `batchSize` | adapter path and preference report |
 | `tune/bipo` | `pairs`, `layer`, `strength`, `beta`, `epochs`, `batchSize` | steering JSON path and BiPO report; no LoRA rank, alpha or projection fields |
 | `tune/reward` | `pairs`, `rank`, `alpha`, `epochs`, `batchSize` | reward artifact path and scoring-head report |
-| `tune/grpo` | `prompts`, `rank`, `alpha`, `group`, `iterations`, `beta`, `maxNewTokens`, `temperature`, `topP`, `turns` | policy adapter path and report; no epochs or batch size |
+| `tune/grpo` | `prompts`, `rank`, `alpha`, `group`, `iterations`, `beta`, `maxNewTokens`, `temperature`, `topP`, `turns`, `rolloutBatch`, `kvBlockTokens`, `kvBlocks` | policy adapter path and report; no epochs or batch size (`rolloutBatch` is completions per sampling pass, `kvBlockTokens` and `kvBlocks` the key-value pool they sample through) |
 | `tune/decide` | `examples`, `rank`, `alpha`, `epochs`, `batchSize`, `permutations` | adapter path and decision report with labelled-question and expanded-row counts |
 | `tune/merge` | `model`, `adapter`, `output` | `{"report": {...}}` |
 | `tune/export` | `model`, `adapter`, `output`, `format: "peft"` | `{"report": {...}}`, including the written files and native PEFT metadata |
@@ -59,7 +63,14 @@ length reward where those fields apply.
 | `tune/inspect` | `artifact` | `{"adapter": {...}}`; no model is loaded |
 
 Only the trainers take the common training numbers above. Every trainer also
-accepts `checkpoint` together with `checkpointEvery`, and optional `resume`.
+accepts `checkpoint` together with `checkpointEvery`, and optional `resume`,
+and `worldSize` together with `worldRank`, `rendezvous` and `rankTimeout` for
+a run shared by several processes ([distributed training](tuning/distributed.md)).
+`tune/sft`, `tune/dpo`, `tune/grpo` and `tune/decide` accept `full: true`, which
+trains every base weight and takes no `rank` or `alpha`.
+Every trainer also accepts `attentionQueryTile` together with
+`attentionKeyTile`, and `checkpointActivations: true`
+([long contexts](tuning/fine-tuning.md#long-contexts)).
 GRPO requires `turns`; decision training requires `permutations`. Neither
 inherits an implicit numeric choice from a separate native frontend.
 An unsupported export format, invalid typed precision/chat/device choice,
@@ -113,7 +124,7 @@ for its own settings:
   count, line, column and the parser's reason. An unknown `device`,
   `precision`, `chatTemplate` or `method` is `body-shape` whose reason is the
   CLI's own sentence, for example
-  `unknown device "tpu"; expected cpu, metal, or cuda at line <L> column <C>`.
+  `unknown device "tpu"; expected cpu, metal, cuda, or cuda:N at line <L> column <C>`.
 - `field-blank`: a field the operation needs, absent or blank, named with
   what it holds and the CLI flag that takes it:
   `checking the decide request: decide requires a model (a Hugging Face Hub id or a checkpoint directory): the request's model field is absent or blank`.
@@ -140,7 +151,7 @@ successfully and name the durable copy.
 
 A failure a declared cause refused carries it in `json.cause`:
 `{"functionality", "id", "docs", "code", "exit", "usage", "retryable", "remedy"}`,
-where `functionality` is the id `ster errors show` (or `errors/show`) takes
+where `functionality` is the id `ster errors show` (or the request operation errors/show) takes
 for the cause's whole declaration (`ster.workspace.import`; `null` only for a
 cause no listed functionality declares), `docs` the cause's line on that
 functionality's area page (`…/docs/guide/errors/workspace.md#ster-workspace-import-name-conflict`),
