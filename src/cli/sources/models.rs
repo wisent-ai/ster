@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use ster::runtime::{Checkpoint, Layout};
 
 pub(super) const MODELS: &[(&str, &str)] = &[
@@ -41,7 +41,8 @@ fn cached_models(cache: &Path) -> Result<Vec<String>, String> {
         let Some(repo) = name.strip_prefix("models--") else { continue };
         let snapshots = entry.path().join("snapshots");
         let complete = std::fs::read_dir(&snapshots)
-            .map(|revisions| revisions.flatten().any(|revision| revision.path().join("config.json").is_file()))
+            .map(|revisions| revisions.flatten().any(|revision| revision.path().join("config.json").is_file())) // decision-file: a snapshot holding Transformers' own config is one --model reads.
+            // fallback: a model whose snapshots cannot be listed holds no snapshot `--model` could read, so it is not listed.
             .unwrap_or(false);
         if complete {
             models.push(match repo.split_once("--") {

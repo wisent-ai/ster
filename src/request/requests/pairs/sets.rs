@@ -1,38 +1,27 @@
 //! The requests that write a pair set from others: one read from a
 //! benchmark export, and several merged into one.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use super::super::{Validate, require};
 
 /// A pair set read from a benchmark export: the same fields as
 /// `ster pairs import`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct PairsImportRequest {
-    #[serde(default)]
     pub(in crate::request) benchmark: String,
-    #[serde(default)]
     pub(in crate::request) source: String,
-    #[serde(default)]
     pub(in crate::request) examples: Option<String>,
-    #[serde(default)]
     pub(in crate::request) question: Option<String>,
-    #[serde(default)]
     pub(in crate::request) choices: Option<String>,
-    #[serde(default)]
     pub(in crate::request) answer: Option<String>,
-    #[serde(default)]
     pub(in crate::request) answer_form: Option<String>,
-    #[serde(default)]
     pub(in crate::request) labels: Option<String>,
-    #[serde(default)]
     pub(in crate::request) count: Option<usize>,
     pub(in crate::request) seed: u64,
-    #[serde(default)]
     pub(in crate::request) trait_name: Option<String>,
-    #[serde(default)]
     pub(in crate::request) output: String,
 }
 
@@ -41,6 +30,7 @@ impl Validate for PairsImportRequest {
         let benchmark = ster::pairs::benchmark::Benchmark::parse(&self.benchmark)?;
         ster::pairs::benchmark::ChoiceFields::from_parts(
             benchmark,
+            "the request pairs/import",
             self.question.clone(),
             self.choices.clone(),
             self.answer.clone(),
@@ -65,13 +55,12 @@ impl Validate for PairsImportRequest {
 }
 
 /// Several pair sets written as one: the same fields as `ster pairs merge`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct PairsMergeRequest {
     /// The pair sets to merge, two or more, in order.
     pub(in crate::request) sources: Vec<String>,
     pub(in crate::request) trait_name: String,
-    #[serde(default)]
     pub(in crate::request) output: String,
 }
 

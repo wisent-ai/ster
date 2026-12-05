@@ -3,28 +3,25 @@
 
 use std::num::NonZeroUsize;
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use ster::{
-    ChatChoice, Precision,
+    ChatChoice, DeviceChoice, Precision,
     failures::{pairs::synthesize, refuse, request::too_few},
     pairs::{InspectOptions, quality::dedupe::DedupeOptions},
 };
 
-use super::defaults::*;
-use super::{ModelRequest, Validate, require};
+use super::{Validate, require};
 
 mod sets;
 
 pub(in crate::request) use sets::{PairsImportRequest, PairsMergeRequest};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct WorkspaceImportPairsRequest {
-    #[serde(default)]
     pub(in crate::request) source: String,
-    #[serde(default)]
     pub(in crate::request) name: Option<String>,
 }
 
@@ -35,14 +32,14 @@ impl Validate for WorkspaceImportPairsRequest {
             "workspace import",
             "source",
             "the path of the pair set to import",
-            "the SOURCE argument of `ster workspace import`",
+            concat!("the SOURCE argument of `", ster::own_program!(), " workspace import`"),
         )
     }
 }
 
 /// `workspace/show`: no fields; the answer is `ster workspace show`'s.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(deny_unknown_fields)]
 pub(in crate::request) struct WorkspaceShowRequest {}
 
 impl Validate for WorkspaceShowRequest {
@@ -53,10 +50,9 @@ impl Validate for WorkspaceShowRequest {
 
 /// `workspace/select` and `workspace/remove`: one imported set by its
 /// workspace name.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct WorkspacePairSetRequest {
-    #[serde(default)]
     pub(in crate::request) id: String,
 }
 
@@ -67,15 +63,14 @@ impl Validate for WorkspacePairSetRequest {
             "workspace pair-set",
             "id",
             "the set's workspace name, as workspace/show lists it",
-            "the ID argument of `ster workspace select` and `ster workspace remove`",
+            concat!("the ID argument of `", ster::own_program!(), " workspace select` and `", ster::own_program!(), " workspace remove`"),
         )
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsInspectRequest {
-    #[serde(default)]
     pub(in crate::request) pairs: String,
     /// The deduplication and balance settings are the caller's; Ster assumes
     /// none, and a body without one is refused by name.
@@ -101,23 +96,19 @@ impl Validate for PairsInspectRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSaveEntry {
-    #[serde(default)]
     pub(in crate::request) positive: String,
-    #[serde(default)]
     pub(in crate::request) negative: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSaveRequest {
-    #[serde(default)]
     pub(in crate::request) path: String,
-    #[serde(default)]
     pub(in crate::request) trait_name: String,
-    #[serde(default)]
+    #[data(default)]
     pub(in crate::request) entries: Vec<PairsSaveEntry>,
 }
 
@@ -128,7 +119,7 @@ impl Validate for PairsSaveRequest {
             "pairs save",
             "path",
             "the path the pair set is written to",
-            "`ster pairs add`'s --pairs",
+            concat!("`", ster::own_program!(), " pairs add`'s --pairs"),
         )?;
         if self.entries.is_empty() {
             return Err(too_few(
@@ -137,44 +128,39 @@ impl Validate for PairsSaveRequest {
                 "pair",
                 1,
                 self.entries.len(),
-                "`ster pairs add`'s --positive and --negative",
+                concat!("`", ster::own_program!(), " pairs add`'s --positive and --negative"),
             ));
         }
         Ok(())
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct PairsSynthesizeRequest {
-    /// Which model writes the pairs: local or brama. The model, revision and
-    /// device below belong to the local route only; a brama body omits them.
-    /// Neither route is assumed: a body without one is refused.
-    #[serde(default)]
+    /// Which model writes the pairs: local or brama. The model, revision,
+    /// device and precision below belong to the local route only, which
+    /// requires all but the revision; a brama body omits them. Neither route
+    /// is assumed: a body without one is refused.
     pub(in crate::request) generator: String,
-    #[serde(default)]
     pub(in crate::request) generator_model: Option<String>,
-    #[serde(flatten)]
-    pub(in crate::request) model: ModelRequest,
-    #[serde(default, rename = "trait")]
-    pub(in crate::request) trait_description: String,
-    #[serde(default)]
-    pub(in crate::request) trait_name: String,
-    #[serde(default)]
-    pub(in crate::request) opposite: Option<String>,
+    pub(in crate::request) model: Option<String>,
+    pub(in crate::request) revision: Option<String>,
+    /// cpu, metal, cuda or cuda:N, as `--device` takes it.
+    pub(in crate::request) device: Option<DeviceChoice>,
     /// The dtype the local generator's base weights are mapped at. Ignored by
     /// the `brama` route, which loads no weights.
-    #[serde(default = "default_precision")]
-    pub(in crate::request) precision: Precision,
+    pub(in crate::request) precision: Option<Precision>,
     /// `auto` asks the local generator through the model's own chat template
-    /// when it publishes one. Ignored by the `brama` route, which is already
-    /// a chat API.
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
+    /// when it publishes one; absent is `auto`. Ignored by the `brama` route,
+    /// which is already a chat API.
+    pub(in crate::request) chat_template: Option<ChatChoice>,
+    #[data(rename = "trait")]
+    pub(in crate::request) trait_description: String,
+    pub(in crate::request) trait_name: String,
+    pub(in crate::request) opposite: Option<String>,
     /// Above zero; serde refuses a zero, and a body without one is refused in `validate`.
-    #[serde(default)]
     pub(in crate::request) count: Option<NonZeroUsize>,
-    #[serde(default)]
     pub(in crate::request) output: String,
     /// Every sampling and filtering number below is the caller's; Ster
     /// assumes none, and a body without one is refused by name.
@@ -195,11 +181,15 @@ impl Validate for PairsSynthesizeRequest {
         // loads nothing and needs the route Stado's inference alternatives are
         // asked for instead.
         match self.generator.as_str() {
-            "local" if self.model.model.trim().is_empty() => {
-                return Err(declared(
-                    &synthesize::MODEL_MISSING,
-                    &[("trait", &self.trait_description)],
-                ));
+            "local" => {
+                let given = [
+                    ("model", self.model.as_deref().is_some_and(|model| !model.trim().is_empty())),
+                    ("device", self.device.is_some()),
+                    ("precision", self.precision.is_some()),
+                ];
+                if let Some(refusal) = synthesize::local_unnamed(&self.trait_description, &given) {
+                    return Err(refusal);
+                }
             }
             "brama"
                 if self
@@ -212,7 +202,7 @@ impl Validate for PairsSynthesizeRequest {
                     &[("trait", &self.trait_description)],
                 ));
             }
-            "local" | "brama" => {}
+            "brama" => {}
             other => {
                 return Err(declared(
                     &synthesize::GENERATOR_UNKNOWN,

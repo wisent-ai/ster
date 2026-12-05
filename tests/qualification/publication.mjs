@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, watch } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { digest } from './runtime.mjs';
+import { PROGRAM } from "../support/names.mjs";
 
 // These are the product's persisted checkpoint identities, not progress words:
-// https://github.com/wisent-ai/ster/blob/main/src/tune/checkpoint/mod.rs
+// the product's repository, src/tune/checkpoint/mod.rs
 export function stopAfterPublication(directory) {
     const pointer = join(directory, 'latest');
     const watcher = watch(directory);
@@ -56,7 +57,7 @@ export function publishedCheckpoint(directory) {
     const statePath = join(path, 'state.json');
     const stateBytes = readFileSync(statePath);
     const state = JSON.parse(stateBytes);
-    assert.equal(state.kind, 'ster tune checkpoint', `${statePath} is not an actual native checkpoint`);
+    assert.equal(state.kind, `${PROGRAM} tune checkpoint`, `${statePath} is not an actual native checkpoint`);
     assert.ok(Number.isSafeInteger(state.position.step), `${statePath} has an unrepresentable checkpoint step`);
     const tensorsPath = join(path, 'tensors.safetensors');
     const tensors = readFileSync(tensorsPath);

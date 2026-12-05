@@ -8,7 +8,7 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{
     decide::calibration::{
@@ -17,7 +17,7 @@ use crate::failures::{
     },
     file, refuse,
 };
-use serde::{Deserialize, Serialize};
+use dane::{FromData, ToData};
 
 use super::answer::{QuestionLogits, argmax};
 
@@ -32,7 +32,7 @@ pub const RAW_TEMPERATURE: f64 = 1.0;
 /// The artifact `ster calibrate` writes and `ster decide --calibration`
 /// reads. It names the model it was fitted on, because a temperature fitted
 /// on one checkpoint says nothing about another.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, FromData, ToData)]
 pub struct Calibration {
     pub schema: String,
     pub model: String,
@@ -50,12 +50,12 @@ pub struct Calibration {
     /// judged against another example's state. Present from two examples up.
     /// Reading the state means `after.accuracy` beats `control.accuracy`;
     /// equal means the answers came from the options and letters alone.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[data(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Metrics>,
 }
 
 /// How well the probabilities matched the labels, at one temperature.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, FromData, ToData)]
 pub struct Metrics {
     pub temperature: f64,
     /// Mean negative log-likelihood of the correct option.
@@ -66,7 +66,7 @@ pub struct Metrics {
     /// Equal-width confidence bins the ECE was measured over, as the caller
     /// stated them; an ECE is only comparable with one taken over as many.
     /// Absent on calibrations written before the count was recorded.
-    #[serde(default)]
+    #[data(default)]
     pub ece_bins: Option<usize>,
     /// How often the winning option was the labelled one. The same at every
     /// temperature, because scaling never changes the winner.
@@ -78,7 +78,7 @@ impl Calibration {
         let shown = path.display().to_string();
         let bytes = fs::read(path)
             .map_err(|error| file::read::refusal_or(&CALIBRATION_MISSING, ROLE, path, &error))?;
-        let calibration: Self = serde_json::from_slice(&bytes)
+        let calibration: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(ROLE, CALIBRATION_FORM, path, &error))?;
         if calibration.schema != SCHEMA {
             return Err(refuse(
@@ -107,11 +107,13 @@ impl Calibration {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
+            // lifetime: the directory of the calibration the operator names, kept as the operator's.
             fs::create_dir_all(parent).map_err(|error| {
                 let left = "nothing was written";
                 file::write::refusal("creating the directory of", ROLE, path, left, &error)
             })?;
         }
+        // lifetime: the calibration the operator names, kept until the operator removes it.
         fs::write(path, crate::json::pretty(self)).map_err(|error| {
             let left = "a calibration that was there may be emptied or cut short";
             file::write::refusal("writing", ROLE, path, left, &error)
@@ -178,7 +180,7 @@ fn bracket(at: &impl Fn(f64) -> f64, origin: f64, log_limit: f64) -> (f64, f64) 
     let mut current = origin + direction * stride;
     let mut value = at(current);
     loop {
-        stride *= 2.0;
+        stride += stride;
         let next = (current + direction * stride).clamp(-log_limit, log_limit);
         let next_value = at(next);
         if next_value >= value || next == current {
@@ -214,7 +216,7 @@ fn golden_section(at: &impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 
             right_value = at(right);
         }
     }
-    (low + high) / 2.0
+    low.midpoint(high)
 }
 
 fn nll(labelled: &[Labelled], temperature: f64) -> f64 {

@@ -6,9 +6,9 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::{Args, ValueEnum};
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::{Arguments, Choice};
+use dane::json;
 use ster::{
     ChatChoice, DeviceChoice, GenerationOptions, Precision, Runtime,
     failures::{pairs::synthesize, refuse},
@@ -17,7 +17,7 @@ use ster::{
 };
 
 /// Where the pair text comes from.
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, Choice)]
 pub(super) enum GeneratorKind {
     /// A model this machine loads.
     Local,
@@ -25,7 +25,7 @@ pub(super) enum GeneratorKind {
     Brama,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Arguments)]
 pub(super) struct SynthesizeArgs {
     /// Where the pair text comes from: local or brama. Steering always
     /// needs a local model; writing pairs does not, so this route may be
@@ -44,22 +44,24 @@ pub(super) struct SynthesizeArgs {
     /// Immutable Hugging Face revision; defaults to main.
     #[arg(long)]
     revision: Option<String>,
-    /// Runtime device: cpu, metal, or cuda; an unknown one is a usage error.
-    #[arg(long, default_value = "cpu", value_parser = DeviceChoice::parse)]
-    device: DeviceChoice,
+    /// Runtime device: cpu, metal, cuda (the first GPU) or cuda:N (the GPU
+    /// at N, counted from 0); an unknown one is a usage error. Required with
+    /// --generator local.
+    #[arg(long, value_parser = DeviceChoice::parse)]
+    device: Option<DeviceChoice>,
     /// Dtype the local generator's base weights are mapped at: f32, f16,
-    /// or bf16. Ignored by --generator brama, which loads no weights.
-    /// bf16 needs --device metal.
-    #[arg(long, default_value = "f32", value_parser = Precision::parse)]
-    precision: Precision,
+    /// or bf16; required with --generator local. Ignored by --generator
+    /// brama, which loads no weights. bf16 needs --device metal or cuda.
+    #[arg(long, value_parser = Precision::parse)]
+    precision: Option<Precision>,
     /// auto asks the local generator through the model's own chat
-    /// template when it publishes one, off asks it as raw text. An
-    /// instruct checkpoint spoken to without its markers answers with
-    /// meta-instructional debris — "Step 3: Make sure your emojis are
+    /// template when it publishes one, off asks it as raw text; left out,
+    /// auto. An instruct checkpoint spoken to without its markers answers
+    /// with meta-instructional debris — "Step 3: Make sure your emojis are
     /// visually appealing" — rather than the pair text that was asked
     /// for. Ignored by --generator brama, which is already a chat API.
-    #[arg(long, default_value = "auto", value_parser = ChatChoice::parse)]
-    chat_template: ChatChoice,
+    #[arg(long, value_parser = ChatChoice::parse)]
+    chat_template: Option<ChatChoice>,
     /// One-sentence description of the trait the positive side shows.
     #[arg(long = "trait")]
     trait_description: String,
@@ -75,9 +77,7 @@ pub(super) struct SynthesizeArgs {
     /// Skip the opposite-trait generation step and use this text.
     #[arg(long)]
     opposite: Option<String>,
-    /// Attempt budget is count times this multiplier; Ster assumes none.
-    /// Above zero; clap refuses a zero by name.
-    #[arg(long)]
+    #[arg(long, help = concat!("Attempt budget is count times this multiplier; ", ster::own_name!(), " assumes none. Above zero; clap refuses a zero by name"))]
     retry_multiplier: NonZeroUsize,
     /// SimHash Hamming distance below which two pairs count as near-duplicates.
     #[arg(long)]
@@ -110,6 +110,7 @@ pub(super) fn run(args: SynthesizeArgs) -> Result<()> {
             temperature: args.temperature,
             top_p: Some(args.top_p),
             seed: args.seed,
+            shaping: ster::Shaping::NONE,
         },
     };
     // Every setting is checked before a model loads or a route is asked.
@@ -119,20 +120,19 @@ pub(super) fn run(args: SynthesizeArgs) -> Result<()> {
     // `--generator local` must not ask Stado.
     let (pair_set, report) = match args.generator {
         GeneratorKind::Local => {
-            let Some(model) = args.model else {
-                return Err(refuse(&synthesize::MODEL_MISSING, &[("trait", &options.trait_description)]));
+            let given = [("--model", args.model.is_some()), ("--device", args.device.is_some()), ("--precision", args.precision.is_some())];
+            if let Some(refusal) = synthesize::local_unnamed(&options.trait_description, &given) {
+                return Err(refusal);
+            }
+            let (Some(model), Some(device), Some(precision)) = (args.model, args.device, args.precision) else {
+                unreachable!("local_unnamed refused a local generator without its model, device or precision");
             };
-            let mut runtime = Runtime::load_at(
-                &model,
-                args.revision.as_deref(),
-                args.device,
-                args.precision,
-            )?;
+            let mut runtime = Runtime::load_at(&model, args.revision.as_deref(), device, precision)?;
             // Synthesis is the first step of the funnel and everything
             // downstream inherits what it writes. Addressed without its
             // markers, an instruct checkpoint answers a pair request with
             // instructions about answering pair requests.
-            runtime.set_chat_template(args.chat_template)?;
+            runtime.set_chat_template(ChatChoice::or_own(args.chat_template))?;
             pairs::synthesize(pairs::Generator::Local(&runtime), &options)?
         }
         GeneratorKind::Brama => {

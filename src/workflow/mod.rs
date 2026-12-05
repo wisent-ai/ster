@@ -9,7 +9,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use wisent_errors::Cause;
 
 use crate::artifact::SteeringArtifact;
@@ -17,23 +17,44 @@ use crate::failures::{refuse, workflow::layers as causes};
 
 mod compare;
 mod curve;
+#[path = "measuring/evaluate.rs"]
 mod evaluate;
 mod extract;
+#[path = "artifacts/interop.rs"]
+mod interop;
+#[path = "fitting/iti.rs"]
+mod iti;
+#[path = "measuring/optimize.rs"]
 mod optimize;
 mod parity;
+mod position;
 mod project;
+#[path = "fitting/sae.rs"]
+mod sae;
+#[path = "measuring/sweep.rs"]
+mod sweep;
+#[path = "fitting/train.rs"]
 mod train;
+#[path = "artifacts/combine.rs"]
+mod combine;
 
 pub use compare::{CompareOptions, ComparisonReport, check_counts, compare};
 pub use curve::{CurvePoint, CurveReport, Enough, check_sizes, curve};
 pub use evaluate::{EvaluationReport, LayerEvaluation, evaluate};
 pub use extract::{PromptSet, extract};
+pub use interop::{ControlExport, control_vector_directions, export_control_vector, import_control_vector};
+pub use iti::{HeadScore, Intervention, check_heads, iti};
 pub use optimize::{Candidate, Holdout, Selection, optimize, split_holdout};
 pub use parity::{ParityReport, parity};
 pub use project::{
-    ProjectOptions, ProjectionReport, ScoreReport, Side, TokenScore, check_text, project, score,
+    MonitorReport, ProjectOptions, ProjectionReport, ScoreReport, Side, TokenScore, check_direction,
+    check_text, monitor, project, score,
 };
-pub use train::train;
+pub use position::Position;
+pub use sae::{FeatureRank, Ranking, check_top, sae_feature, sae_rank};
+pub use sweep::{SweepCell, SweepOptions, SweepReport, SweptAnswer, check_sweep, sweep};
+pub use combine::{Term, check_terms, combine};
+pub use train::{Reading, train};
 
 /// Progress lines the workflows print while running. The CLI leaves the sink
 /// unset and every line goes to stderr; `ster request` installs a sink so the
@@ -46,6 +67,7 @@ static PROGRESS_SINK: Mutex<Sink> = Mutex::new(None);
 type Sink = Option<Box<dyn Fn(&str) + Send>>;
 
 fn sink() -> MutexGuard<'static, Sink> {
+    // fallback: a sink that panicked while it wrote holds no state a half-written line could leave wrong.
     PROGRESS_SINK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -69,8 +91,8 @@ pub fn progress(message: String) {
 /// printed shapes. A steering vector's content is not readable and its shape
 /// and length are, so this reports what a reader can actually use — and the
 /// artifact is still on disk for anything that wants the numbers.
-pub fn artifact_summary(artifact: &SteeringArtifact) -> serde_json::Value {
-    serde_json::json!({
+pub fn artifact_summary(artifact: &SteeringArtifact) -> dane::Value {
+    dane::json!({
         "artifact": {
             "schema_version": artifact.schema_version,
             "product": artifact.product,
@@ -81,7 +103,7 @@ pub fn artifact_summary(artifact: &SteeringArtifact) -> serde_json::Value {
             "hidden_size": artifact.hidden_size,
             "precision": artifact.precision,
             "chat_template": artifact.chat_template,
-            "layers": artifact.vectors.iter().map(|vector| serde_json::json!({
+            "layers": artifact.vectors.iter().map(|vector| dane::json!({
                 "layer": vector.layer,
                 "width": vector.values.len(),
                 "norm": norm(&vector.values),

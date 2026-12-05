@@ -4,7 +4,7 @@
 
 use std::fs;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{
     refuse,
@@ -21,7 +21,7 @@ fn position(state: &WorkspaceState, id: &str) -> Result<usize> {
         return Ok(position);
     }
     let held = match held(state).as_str() {
-        "none" => "none — import one with `ster workspace import`".to_owned(),
+        "none" => concat!("none — import one with `", crate::own_program!(), " workspace import`").to_owned(),
         ids => ids.to_owned(),
     };
     let path = state_path()?.display().to_string();

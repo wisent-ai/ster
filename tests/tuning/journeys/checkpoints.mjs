@@ -4,14 +4,15 @@ import { dirname, join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, nativeInteger, trainingFlags, tuningInputs } from '../../qualification/inputs.mjs';
 import { publishedCheckpoint, stopAfterPublication } from '../../qualification/publication.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('tuning/checkpoints', async run => {
     const { model, declaration, declarationBytes } = await createCheckpoint(run, 'model');
     const sources = new Map();
     const supplied = new Map();
     for (const [field, variable] of [
-        ['examples', 'STER_TEST_EXAMPLES'], ['pairs', 'STER_TEST_PAIRS'],
-        ['prompts', 'STER_TEST_PROMPTS'], ['decisions', 'STER_TEST_DECISIONS'],
+        ['examples', `${ENVIRONMENT_PREFIX}TEST_EXAMPLES`], ['pairs', `${ENVIRONMENT_PREFIX}TEST_PAIRS`],
+        ['prompts', `${ENVIRONMENT_PREFIX}TEST_PROMPTS`], ['decisions', `${ENVIRONMENT_PREFIX}TEST_DECISIONS`],
     ]) {
         const path = realpathSync(run.input(variable));
         const bytes = readFileSync(path);
@@ -21,7 +22,7 @@ await qualify('tuning/checkpoints', async run => {
     }
     const frozen = Object.fromEntries(['config.json', 'tokenizer.json', 'model.safetensors']
         .map(file => [file, digest(readFileSync(join(model, file)))]));
-    const every = nativeInteger(run.input('STER_TEST_CHECKPOINT_EVERY'));
+    const every = nativeInteger(run.input(`${ENVIRONMENT_PREFIX}TEST_CHECKPOINT_EVERY`));
     const compareWeights = (actual, expected) => assert.deepEqual(readFileSync(actual), readFileSync(expected),
         'resumed trained weights differ from actual uninterrupted training');
     const compareDirections = (actual, expected) => assert.deepEqual(
@@ -100,7 +101,7 @@ await qualify('tuning/checkpoints', async run => {
 
     const sft = completed.get('sft');
     const request = sft.profile.request;
-    const differentSeed = nativeInteger(run.input('STER_TEST_DIFFERENT_SEED'));
+    const differentSeed = nativeInteger(run.input(`${ENVIRONMENT_PREFIX}TEST_DIFFERENT_SEED`));
     assert.notEqual(BigInt(differentSeed.rawJSON), BigInt(request.seed.rawJSON),
         'the mismatch qualification seed must actually differ from the run declaration');
     async function refuse(name, body, status) {

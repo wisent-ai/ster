@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 /// `ster vector ablate`
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(in crate::cli) struct AblateArgs {
     /// Hugging Face model id or local model directory.
     #[arg(long)]
@@ -17,10 +17,7 @@ pub(in crate::cli) struct AblateArgs {
     /// The steering artifact whose direction is written out of the weights.
     #[arg(long)]
     vector: PathBuf,
-    /// Share of the direction removed from every residual-stream write at the
-    /// artifact's layers: one removes it, a negative one amplifies it; Ster
-    /// assumes none.
-    #[arg(long)]
+    #[arg(long, help = concat!("Share of the direction removed from every residual-stream write at the artifact's layers: one removes it, a negative one amplifies it; ", ster::own_name!(), " assumes none"))]
     strength: f64,
     /// Directory the rewritten checkpoint is written to.
     #[arg(long)]

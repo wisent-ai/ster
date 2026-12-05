@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use transformatory::models::llama::LlamaConfig;
+use dane::Value;
 
 use crate::model::{
     Architecture, ExpertLayout, GateFunction, GlobalAttention, Names, QueryKeyNorm, Scoring,
@@ -54,7 +56,7 @@ pub(in crate::runtime::load::family) fn laguna(
             Unimplemented,
             in raw,
             ["moe_router_logit_softcapping"],
-            "{} caps its router logits (moe_router_logit_softcapping); Ster implements Laguna's router without a cap",
+            "{} caps its router logits (moe_router_logit_softcapping); {NAME} implements Laguna's router without a cap",
             path.display()
         );
     }
@@ -73,7 +75,7 @@ pub(in crate::runtime::load::family) fn laguna(
             Unimplemented,
             in raw,
             ["gating"],
-            "{} declares gating {other}; Ster implements Laguna's per-head gate",
+            "{} declares gating {other}; {NAME} implements Laguna's per-head gate",
             path.display()
         ),
     }
@@ -112,7 +114,7 @@ pub(in crate::runtime::load::family) fn laguna(
                         Unimplemented,
                         in raw,
                         ["num_attention_heads_per_layer", "layer_types"],
-                        "{} gives its {} layers more than one head count; Ster gives each attention kind one",
+                        "{} gives its {} layers more than one head count; {NAME} gives each attention kind one",
                         path.display(),
                         if windowed_layer {
                             "sliding-window"

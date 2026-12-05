@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { SUCCESS, digest } from './runtime.mjs';
+import { ENVIRONMENT_PREFIX } from "../support/names.mjs";
 
 export async function createCheckpoint(run, name) {
-    const declaration = realpathSync(run.input('STER_TEST_MODEL_SPEC'));
+    const declaration = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_MODEL_SPEC`));
     const declarationBytes = readFileSync(declaration);
     run.report.inputs.push({ path: declaration, sha256: digest(declarationBytes) });
     const model = join(run.fixture, name);
@@ -22,10 +23,10 @@ export function nativeInteger(value) {
 }
 
 export function greedyGeneration(run) {
-    const maxNewTokens = run.input('STER_TEST_MAX_NEW_TOKENS');
-    const seed = run.input('STER_TEST_SEED');
+    const maxNewTokens = run.input(`${ENVIRONMENT_PREFIX}TEST_MAX_NEW_TOKENS`);
+    const seed = run.input(`${ENVIRONMENT_PREFIX}TEST_SEED`);
     // Native argmax boundary, not a token-budget or seed preset:
-    // https://ster.wisent.com/docs/cli/generate
+    // the product's site, /docs/cli/generate
     const temperature = 0;
     const experiment = { maxNewTokens, seed, temperature, device: 'cpu', precision: 'f32', chatTemplate: 'off' };
     run.report.generation = experiment;
@@ -65,7 +66,7 @@ export function trainingFlags(request) {
 }
 
 export function tuningInputs(run, objective, bindings) {
-    const path = realpathSync(run.input('STER_TEST_TUNING_SPEC'));
+    const path = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_TUNING_SPEC`));
     const bytes = readFileSync(path);
     const declaration = nativeDocument(bytes, path);
     assert.ok(declaration && typeof declaration === 'object' && !Array.isArray(declaration),

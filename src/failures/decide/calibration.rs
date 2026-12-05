@@ -1,16 +1,16 @@
 //! How reading and writing a calibration artifact fails
 //! (src/decide/calibration.rs), and how reading and checking the labelled
 //! examples a calibration is fitted on fails (`ExampleSet` in
-//! src/decide/examples.rs). A file that cannot be read or written, or is not
+//! src/decide/kept/examples.rs). A file that cannot be read or written, or is not
 //! JSON of its form, is the `ster.file` layer's cause.
 
 use wisent_errors::{Cause, Code};
 
 /// What a calibration is, for the `ster.file` refusals that name it.
-pub const CALIBRATION_FORM: &str = "the JSON `ster calibrate --output <file>` writes";
+pub const CALIBRATION_FORM: &str = concat!("the JSON `", crate::own_program!(), " calibrate --output <file>` writes");
 
 /// What a labelled example set is, for the `ster.file` refusals that name it.
-pub const EXAMPLES_FORM: &str = "{\"examples\": [{\"request\": <decision request>, \"answers\": {\"<question id>\": <the option it names>}}]}, as `ster decisions import` and `ster decisions synthesize` write it";
+pub const EXAMPLES_FORM: &str = concat!("{\"examples\": [{\"request\": <decision request>, \"answers\": {\"<question id>\": <the option it names>}}]}, as `", crate::own_program!(), " decisions import` and `", crate::own_program!(), " decisions synthesize` write it");
 
 pub static CALIBRATION_MISSING: Cause = Cause {
     id: "calibration-missing",
@@ -20,7 +20,7 @@ pub static CALIBRATION_MISSING: Cause = Cause {
     failed: "reading calibration {path}",
     cause: "no file is there: nothing at {path} is the calibration named",
     observed: "path: {path} ({state}); its directory {parent}; the system answered: {error}",
-    remedy: "name a calibration `ster calibrate --output {path}` wrote for this model (`ls -ln {parent}` shows what that directory holds), or leave --calibration out to read raw probabilities",
+    remedy: concat!("name a calibration `", crate::own_program!(), " calibrate --output {path}` wrote for this model (`ls -ln {parent}` shows what that directory holds), or leave --calibration out to read raw probabilities"),
     test: "tests/decide/calibration.sh::a_missing_calibration_is_refused",
 };
 
@@ -30,9 +30,9 @@ pub static CALIBRATION_SCHEMA: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading calibration {path}",
-    cause: "it declares schema \"{schema}\", and this Ster reads {expected}",
+    cause: concat!("it declares schema \"{schema}\", and this ", crate::own_name!(), " reads {expected}"),
     observed: "schema: \"{schema}\"",
-    remedy: "fit it again with this Ster: `ster calibrate --examples <labelled.json> --output {path}`",
+    remedy: concat!("fit it again with this ", crate::own_name!(), ": `", crate::own_program!(), " calibrate --examples <labelled.json> --output {path}`"),
     test: "tests/decide/calibration.sh::a_calibration_of_another_schema_is_refused",
 };
 
@@ -44,7 +44,7 @@ pub static CALIBRATION_TEMPERATURE: Cause = Cause {
     failed: "reading calibration {path}",
     cause: "its temperature is {temperature}, and the logits are divided by it, so only a positive number is a temperature",
     observed: "temperature: {temperature}",
-    remedy: "fit it again with `ster calibrate --examples <labelled.json> --output {path}`; a fitted temperature is always positive",
+    remedy: concat!("fit it again with `", crate::own_program!(), " calibrate --examples <labelled.json> --output {path}`; a fitted temperature is always positive"),
     test: "tests/decide/calibration.sh::a_calibration_with_a_temperature_of_zero_is_refused",
 };
 
@@ -56,7 +56,7 @@ pub static CALIBRATION_MODEL: Cause = Cause {
     failed: "applying calibration {path}",
     cause: "it was fitted for model {fitted}, and a temperature fitted on one checkpoint says nothing about another",
     observed: "calibration model: {fitted}; loaded model: {model}",
-    remedy: "fit a calibration for {model} with `ster calibrate --model {model} --examples <labelled.json> --output <file>`, or name the calibration fitted for it",
+    remedy: concat!("fit a calibration for {model} with `", crate::own_program!(), " calibrate --model {model} --examples <labelled.json> --output <file>`, or name the calibration fitted for it"),
     test: "tests/decide/calibration.sh::a_calibration_for_another_model_is_refused",
 };
 
@@ -68,7 +68,7 @@ pub static EXAMPLES_MISSING: Cause = Cause {
     failed: "reading labelled examples {path}",
     cause: "no file is there: nothing at {path} is the labelled example set named",
     observed: "path: {path} ({state}); its directory {parent}; the system answered: {error}",
-    remedy: "name an existing labelled example set with --examples (`ls -ln {parent}` shows what that directory holds), or write one with `ster decisions import` or `ster decisions synthesize`",
+    remedy: concat!("name an existing labelled example set with --examples (`ls -ln {parent}` shows what that directory holds), or write one with `", crate::own_program!(), " decisions import` or `", crate::own_program!(), " decisions synthesize`"),
     test: "tests/decide/examples.sh::a_missing_example_set_is_refused",
 };
 

@@ -18,10 +18,10 @@
 
 use std::{collections::HashMap, fs, path::Path};
 
-use anyhow::Result;
-use candle_core::{Device, Tensor};
-use serde::Serialize;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use tensory::{Device, Tensor};
+use dane::ToData;
+use dane::json;
 
 use super::fit::Fit;
 use super::merge::{copy, tensors_unwritable, unwritable};
@@ -33,7 +33,7 @@ use crate::{lora, workflow};
 /// The prefix PEFT puts before every adapted module's checkpoint path.
 const PEFT_ROOT: &str = "base_model.model";
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct ExportReport {
     pub model: String,
     pub model_revision: Option<String>,
@@ -42,6 +42,12 @@ pub struct ExportReport {
     pub format: &'static str,
     pub rank: usize,
     pub alpha: f64,
+    /// Whether PEFT scales the update by `lora_alpha / sqrt(r)`
+    /// (`use_rslora`), as the run that trained it did.
+    pub rank_stabilized: bool,
+    /// Whether PEFT applies each adapter weight-decomposed (`use_dora`),
+    /// with its `lora_magnitude_vector`.
+    pub decomposed: bool,
     /// The module names PEFT's `target_modules` lists, as the base checkpoint names them.
     pub target_modules: Vec<String>,
     pub layers: Vec<usize>,
@@ -66,6 +72,8 @@ pub fn export_peft(
         model,
     };
     fit.adapter(&artifact, &REWARD_UNEXPORTABLE)?;
+    // PEFT's Llama layout has no module for the image path's adapters.
+    artifact.text_only("exporting to PEFT")?;
     fit.trained_for(&artifact.model)?;
     let source = fit.source(revision, &GGUF_UNEXPORTABLE)?;
     let (config, architecture) = (&source.config, &source.architecture);
@@ -96,6 +104,16 @@ pub fn export_peft(
                     .map_err(|error| fit.unfit(target, layer, name, tensor.dims(), error))?;
                 tensors.insert(format!("{PEFT_ROOT}.{module}.{factor}.weight"), tensor);
             }
+            // PEFT saves a DoRA magnitude as `{module}.lora_magnitude_vector`,
+            // one length per output row, which is the vector Ster trains.
+            if artifact.decomposed {
+                let name = lora::Adapter::magnitude_name(layer, target);
+                let tensor = fit.tensor(&artifact.tensors, "the adapter", &name, target, layer)?;
+                let tensor = tensor
+                    .contiguous()
+                    .map_err(|error| fit.unfit(target, layer, &name, tensor.dims(), error))?;
+                tensors.insert(format!("{PEFT_ROOT}.{module}.lora_magnitude_vector"), tensor);
+            }
             // The leaf is the last dotted part; a module with no dot is its own.
             let leaf = match module.rsplit_once('.') {
                 Some((_, leaf)) => leaf,
@@ -108,9 +126,10 @@ pub fn export_peft(
         }
     }
 
+    // lifetime: the PEFT adapter directory the operator names, kept as theirs.
     fs::create_dir_all(output).map_err(|error| unwritable(output, output, &error))?;
     let weights = output.join("adapter_model.safetensors");
-    candle_core::safetensors::save(&tensors, &weights)
+    tensory::safetensors::save(&tensors, &weights)
         .map_err(|error| tensors_unwritable(output, &weights, &error))?;
     let model_revision = source
         .checkpoint
@@ -124,20 +143,23 @@ pub fn export_peft(
         "revision": model_revision,
         "r": artifact.rank,
         "lora_alpha": artifact.alpha,
+        "use_rslora": artifact.rank_stabilized,
+        "use_dora": artifact.decomposed,
         "bias": "none",
         "target_modules": modules,
         "layers_to_transform": artifact.layers,
         "inference_mode": true,
     });
-    let config_path = output.join("adapter_config.json");
+    let config_path = output.join("adapter_config.json"); // decision-file: PEFT's own name for the adapter's config, which every PEFT loader reads.
     let text = crate::json::pretty(&adapter_config).into_bytes();
+    // lifetime: a file of the PEFT adapter directory the operator names, kept as theirs.
     fs::write(&config_path, text).map_err(|error| unwritable(output, &config_path, &error))?;
     // A served adapter is loaded beside the base's tokenizer; shipping the
     // base's own copy keeps the pair from drifting to another tokenizer.
     copy(output, &source.checkpoint.tokenizer, &output.join("tokenizer.json"))?;
     let files = [
         "adapter_model.safetensors",
-        "adapter_config.json",
+        "adapter_config.json", // decision-file: PEFT's own name for the adapter's config, listed as written.
         "tokenizer.json",
     ]
     .map(str::to_owned)
@@ -155,6 +177,8 @@ pub fn export_peft(
         format: "peft",
         rank: artifact.rank,
         alpha: artifact.alpha,
+        rank_stabilized: artifact.rank_stabilized,
+        decomposed: artifact.decomposed,
         target_modules: modules,
         layers: artifact.layers.clone(),
         tensors: tensors.len(),

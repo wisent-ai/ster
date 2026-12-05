@@ -2,7 +2,7 @@
 
 What `ster tune` trains, what a run needs before it starts, and what it
 records about itself. The training objectives are in
-[objectives](objectives.md); reading and folding a trained adapter is in
+[objectives](objectives/README.md); reading and folding a trained adapter is in
 [adapters](adapters.md). The [README](../../../README.md) links here from its
 command list.
 
@@ -16,8 +16,9 @@ ster tune sft --model <MODEL> --examples <EXAMPLES> --output <OUTPUT>
               --rank <R> --alpha <A> --epochs <N> --learning-rate <LR>
               --accumulation <N> --warmup-steps <N> --max-sequence <TOKENS> --batch-size <N> --seed <SEED>
               [--revision <REVISION>] [--device cpu] [--targets query,value]
-              [--layers all] [--chat-template auto|off]
+              [--layers all] [--chat-template auto|off] [--reasoning-loss keep|mask]
               [--precision f32|f16|bf16]
+              [--max-grad-norm <NORM>]
               [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune dpo --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
               --rank <R> --alpha <A> --beta <B> --epochs <N> --learning-rate <LR>
@@ -25,6 +26,7 @@ ster tune dpo --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
               [--revision <REVISION>] [--device cpu] [--targets query,value]
               [--layers all] [--loss dpo|ipo]
               [--chat-template auto|off] [--precision f32|f16|bf16]
+              [--max-grad-norm <NORM>]
               [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune bipo --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
                --layer <LAYER> --strength <STRENGTH> --beta <B> --epochs <N>
@@ -32,6 +34,7 @@ ster tune bipo --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
                --max-sequence <TOKENS> --batch-size <N> --seed <SEED>
                [--revision <REVISION>] [--device cpu] [--loss dpo|ipo]
                [--chat-template auto|off] [--precision f32|f16|bf16]
+               [--max-grad-norm <NORM>]
                [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune reward --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
                  --rank <R> --alpha <A> --epochs <N> --learning-rate <LR>
@@ -39,15 +42,19 @@ ster tune reward --model <MODEL> --pairs <PAIRS> --output <OUTPUT>
                  [--revision <REVISION>] [--device cpu] [--targets query,value]
                  [--layers all] [--chat-template auto|off]
                  [--precision f32|f16|bf16]
+                 [--max-grad-norm <NORM>]
                  [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune grpo --model <MODEL> --prompts <PROMPTS> --output <OUTPUT>
                --group <N> --iterations <N> --beta <B> --rank <R> --alpha <A>
                --learning-rate <LR> --accumulation <N> --warmup-steps <N> --max-new-tokens <N>
                --temperature <T> --top-p <P> --max-sequence <TOKENS> --seed <SEED> --turns <N>
+               --rollout-batch <N> --kv-block-tokens <TOKENS> --kv-blocks <N>
                [--revision <REVISION>] [--device cpu] [--reward length]
                [--user-model <MODEL>] [--user-revision <REVISION>]
+               [--environment <URL>]
                [--targets query,value] [--layers all]
                [--chat-template auto|off] [--precision f32|f16|bf16]
+               [--max-grad-norm <NORM>]
                [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune decide --model <MODEL> --examples <EXAMPLES> --output <OUTPUT>
                  --rank <R> --alpha <A> --epochs <N> --permutations <N>
@@ -55,6 +62,7 @@ ster tune decide --model <MODEL> --examples <EXAMPLES> --output <OUTPUT>
                  --max-sequence <TOKENS> --batch-size <N> --seed <SEED>
                  [--revision <REVISION>] [--device cpu] [--targets query,value]
                  [--layers all] [--chat-template auto|off] [--precision f32|f16|bf16]
+                 [--max-grad-norm <NORM>]
                  [--checkpoint <DIR> --checkpoint-every <STEPS>] [--resume <DIR>]
 ster tune merge --model <MODEL> --adapter <ADAPTER> --output <DIR>
                 [--revision <REVISION>] [--device cpu]
@@ -76,113 +84,73 @@ missing field before execution. A zero warmup or a request for every cyclic
 answer order is still an explicit choice, not an omitted numeric field.
 Each report records the values the run used.
 
-## Checkpoints and resuming a run
+## Checkpoints, resuming a run and reproducibility
 
-All trainers take `--checkpoint <DIR> --checkpoint-every <STEPS>`, and write
-their state into
-`DIR` after every `STEPS`-th optimizer step: the trained tensors (a reward run's
-head among them), both AdamW moments of each, the learning rate of every step
-taken, where the run stands (epoch or iteration, steps taken, steps taken in
-this pass, the running loss totals — for `dpo` and `reward` their accuracy, tie
-and score totals too; for `grpo` the count of completions drawn, which seeds
-the next draw, the totals of the iteration in progress and every finished
-iteration) and a fingerprint of what the run was started from — the model and
-its revision, a digest of the examples, pairs or prompts file, the
-chat-template choice, the precision, every training option and the seed, and
-for `grpo` the reward source and the model playing the user. Each checkpoint is
-written under a unique temporary attempt name and renamed into its completed
-directory, `DIR/<checkpoint>`. `DIR/latest` selects that directory; only after
-publishing it does Ster remove the checkpoint it replaces. A process stop
-before publication leaves the previous checkpoint selected and whole.
-Interrupted temporary or unpublished directories can remain, but cannot
-collide with a later attempt to save the same step. Directory names are not
-step identifiers: read `state.json` for the saved position. Giving one of the
-two flags without the other is a usage error naming the missing one (exit 2),
-and `--checkpoint-every 0` is refused as no step count.
+`--checkpoint`, `--checkpoint-every` and `--resume`, every refusal of a
+resumed run, the lifecycle journey, and how a run reproduces itself at a
+seed, batch size and precision are in [checkpoints](runs/checkpoints.md).
 
-`--resume <DIR>` continues the stopped run from `DIR/latest`. Ster owns the
-optimizer for this (`tune::checkpoint::optimizer`, the same AdamW update as
-Candle's, whose moments Candle keeps private), so the resumed run steps with
-the moments the stopped one had: it replays the shuffles of the epochs it
-skips, skips the steps already taken, and ends with the same adapter and the
-same losses as a run that never stopped. A resumed `grpo` run draws exactly the
-completions the stopped run would have drawn next, because the draw count is
-carried; a reward that answers differently on a second call (an outside scorer
-whose service changed) is the one thing a checkpoint cannot replay. The run
-being started must be the
-run that wrote the checkpoint; otherwise it is refused before a step is
-taken:
+## Long contexts
 
-- `checkpoint <DIR>/<checkpoint> belongs to another run, so continuing it would train an adapter no single run produced: <field> was <old> and is <new>; …`, naming every field that differs;
-- `--resume <DIR> holds no checkpoint: no latest pointer in it names one, …`;
-- `reading <DIR>/latest, which names the newest checkpoint: it names "<name>", which is not one step directory inside <DIR>` when the pointer escapes the checkpoint directory or does not name a checkpoint;
-- `reading checkpoint state <DIR>/<checkpoint>/state.json: the step directory latest names holds no state.json: …`, a state that is not JSON (`reading the checkpoint state …: it is not JSON, …`), or `… says it is "<kind>", not a ster tune checkpoint`;
-- `<DIR>/<checkpoint>/tensors.safetensors holds no <part>/<tensor>, which this run trains`, or `… holds <name>, which this run does not train`.
+Two flags fit a longer context into the same device, each exact to
+floating-point tolerance against the run without it. Neither is on unless
+asked for; without them every pass is the one recorded above, byte for byte.
 
-The report of a resumed run carries `resumed_from` (the step it continued
-from) and every report carries `checkpoints` (the steps after which one was
-written).
+- `--attention-query-tile Q --attention-key-tile K`, taken by every `ster
+  tune` trainer, `ster generate` and `ster serve`, computes every attention
+  in tiles of `Q` queries by `K` keys with an online softmax — FlashAttention's
+  algorithm (Dao et al., 2022, <https://arxiv.org/abs/2205.14135>), with
+  FlashAttention-2's backward (Dao, 2023, <https://arxiv.org/abs/2307.08691>),
+  written in Candle's own operations so every device runs it. The `[queries,
+  keys]` score matrix is never formed, forward or backward: a pass holds one
+  `[batch, heads, Q, K]` block of scores at a time, and keeps only the output
+  and one log-sum-exp per query for the backward pass, which recomputes each
+  tile. The causal mask, sliding windows, chunked attention, sinks, ALiBi,
+  softcaps and grouped queries are applied tile by tile exactly as the whole
+  matrix applies them, and a tile its mask hides whole is skipped. Nor is any
+  `sequence²` mask built: a batch of rows of uneven lengths, right-padded to
+  one width, is masked per row from its length — a real token sees what a
+  lone sequence would, filler sees every real token and nothing past them —
+  so a tile of keys past every row's end is skipped too. A prompt pass reads
+  its prompt in tiles, and each decoding step attends from its one query over
+  the cache's keys in tiles, skipping those outside a sliding window. A model
+  whose attention forms each query's scores over every key in one matrix the
+  tiles do not compute — Inkling's relative-distance attention, whose bias is
+  learned per query, DeepSeek-V4's compressed attention, and the sparse
+  indexers of DeepSeek Sparse Attention and MiniMax Sparse Attention — is
+  refused under the flags (`ster.model.memory.tiles-unsupported`) rather
+  than run with whole matrices.
+- `--checkpoint-activations` keeps only each layer's input during a training
+  pass and runs the layer again during the backward pass (Chen et al., 2016,
+  <https://arxiv.org/abs/1604.06174>), so a pass holds one layer's
+  activations at a time where it held all of them, for one more forward of
+  each layer. The trained tensors a layer reaches are attached to its rerun
+  as one flattened F32 copy, kept until the backward pass: an adapter's few
+  thousand values per layer, but under `--full` the layer's own weights, so a
+  checkpointed full run holds a second copy of the trained weights. A model
+  whose layers carry streams beside the hidden state (Gemma 3n's AltUp,
+  DeepSeek-V4's hyper-connections, Kimi-K3's attention residuals) is refused
+  (`ster.model.memory.checkpoint-unsupported`), and so is one whose trained
+  layers leave keys and values or a shortcut for a later layer (Gemma 4's
+  key-value sharing, IQuest-LoopCoder, LongCat-Flash;
+  `checkpoint-crossing`): the rerun of a layer reads only its input, and the
+  gradient a later layer sends back through what it was left would be lost.
+  A T5 checkpoint takes neither flag (`memory-causal-only`).
 
-Decision training adds its permutation setting and labelled-decision digest
-to the fingerprint. [BiPO](../steering/bipo.md#checkpoints-and-resuming-a-run)
-records its direction and corresponding optimizer state.
-
-The request API uses the same `checkpoint`, `checkpointEvery` and `resume`
-fields on every trainer. A directory without its step count, or a step count
-without its directory, is refused before execution. Ster Desktop's Checkpoints
-section sends those fields for every Tune objective. A run started from one
-surface resumes through the other because both deserialize the same inputs
-and execute the same training implementation.
-
-The real lifecycle journey is
-`node --env-file=.build/qualification.env tests/tuning/journeys/checkpoints.mjs`.
-It trains every objective from explicit declarations, observes atomic
-checkpoint-pointer publication, interrupts the actual writer with SIGTERM and
-resumes through the native request frontend. Final tensors and loss must match
-uninterrupted training. A completed process or a checkpoint at the final step
-does not qualify as interruption evidence.
-
-The journey also protects a valid unreferenced older-format attempt, checks
-mismatched-run, incomplete-setting and missing-state refusals, and exercises
-an escaping pointer that actually resolves to a valid owned checkpoint outside
-the checkpoint root. Receipts, persisted state and final comparisons remain
-under `.build/tuning/checkpoints/`; see the
-[required inputs and interpretation](qualification/consumers.md#checkpoint-lifecycles).
-
-## Reproducibility
-
-A Ster run reproduces itself: the same command, at the same `--seed`, against
-the same checkpoint, writes the same numbers and the same adapter bytes, and
-`--batch-size 1` reproduces every run recorded before batching existed byte for
-byte. Changing `--batch-size` changes the run, for two independent reasons: a
-larger batch puts different examples in the same optimizer step, and the
-floating-point sums inside a batched forward associate in a different order.
-Neither is a defect and neither is a loss of reproducibility — every batch size
-reproduces itself.
-
-`--batch-size` counts examples for `sft` and `evaluate`, pairs for `dpo`,
-`bipo` and `reward`, and expanded answer-order rows for `decide`. A pair is two
-sequences. A batch of one is one row per
-forward whatever the unit, so a preference pair's two sides go through the model
-as two separate one-row passes — which is what makes the byte
-identity above hold. `--accumulation` keeps counting forwards, so a step sees up
-to `batch-size * accumulation` rows.
-
-`--precision f32` is byte-identical too, across both the batching and the
-precision work: `sft`, `dpo` and `reward` on the toy checkpoint at
-`--seed 7 --epochs 2 --layers all`, run through the pre-precision binary and
-through the current one at `--precision f32 --batch-size 1`, produce adapters
-with identical SHA-256 digests. Those comparisons predate the learning-rate
-schedule decaying to zero: runs recorded before it decayed to a tenth of the
-base rate, so an adapter trained today at the same settings differs from one
-of them whenever the run had steps after its warmup.
+`tests/tuning/memory/tiles.sh` and `tests/tuning/memory/checkpointing.sh`
+train the fixture and tiny random Hub checkpoints with and without each flag,
+one example at a time and in padded batches, and require the same losses and
+the same adapter values; `tiles.sh` also requires `ster generate` to answer
+the same greedy text in tiles as whole.
 
 ## What trains, and what does not
 
 Weight objectives train adapters, with a scoring head added for reward training.
 BiPO instead trains a direction at one residual-stream layer; its base remains
 frozen too. Base weights are mapped read-only and are not registered as optimizer
-variables. The optimizer receives the explicitly registered trainable tensors;
+variables, unless the run says `--full`, which registers every base weight
+instead and creates no adapter ([full-parameter runs](distributed.md#full-parameter-runs)).
+The optimizer receives the explicitly registered trainable tensors;
 a reward run adds its scalar head to that set. Each weight adapter is a
 pair of factors: `A` is drawn from a normal with mean zero and standard
 deviation `1/rank`, and `B` is zeros, so the low-rank update is exactly zero
@@ -216,7 +184,18 @@ inside this one's autograd graph, and because one cache cannot hold rows that
 end in different places. The learning rate ramps linearly over
 `--warmup-steps` steps and then decays on a cosine to zero, as SGDR (Loshchilov
 and Hutter, 2017) and Hugging Face's `get_cosine_schedule_with_warmup` do; the
-progress counts steps taken, so the last step still learns.
+progress counts steps taken, so the last step still learns. With
+`--max-grad-norm <NORM>` every trainer clips each step's whole gradient
+before AdamW reads it, as PyTorch's `clip_grad_norm_` does inside
+Transformers' `Trainer` and TRL: the gradients of every trained tensor are
+one vector, and when its L2 norm exceeds `NORM` every gradient is scaled by
+`NORM / norm`, keeping the step's direction. There is no built-in bound:
+left out, every gradient is stepped as computed, and the checkpoint
+fingerprint records which (the `grpo` report also names it as
+`max_grad_norm`). A bound that is not a finite number
+above zero is refused before anything is read, and a gradient whose norm is
+not finite is refused with `the whole gradient of the step's loss has a norm
+that is not a finite number` before any tensor moves.
 
 `--targets` names the projections that carry an adapter — `query`, `key`,
 `value`, `output`, `gate`, `up`, and `down` — and accepts either the short name

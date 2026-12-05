@@ -2,7 +2,7 @@
 //! inference pass, the same arithmetic composed of differentiable ops on a
 //! training pass.
 
-use candle_core::{D, DType, Tensor};
+use tensory::{D, DType, Tensor};
 
 use super::super::Pass;
 
@@ -34,7 +34,7 @@ pub(in crate::model) fn apply_rotary(
     weights: DType,
     pass: Pass,
     interleaved: bool,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let (_, _, _, head_dim) = input.dims4()?;
     let rotary_dim = 2 * cos.dim(D::Minus1)?; /* https://arxiv.org/abs/2104.09864 */
     let input = input.to_dtype(DType::F32)?;
@@ -48,10 +48,10 @@ pub(in crate::model) fn apply_rotary(
     };
     let rotated = match (pass, interleaved) {
         (Pass::Inference, false) => {
-            candle_nn::rotary_emb::rope(&rotating.contiguous()?, &cos, &sin)?
+            neurony::rotary_emb::rope(&rotating.contiguous()?, &cos, &sin)?
         }
         (Pass::Inference, true) => {
-            candle_nn::rotary_emb::rope_i(&rotating.contiguous()?, &cos, &sin)?
+            neurony::rotary_emb::rope_i(&rotating.contiguous()?, &cos, &sin)?
         }
         (Pass::Differentiable, false) => rope_composed(&rotating, &cos, &sin)?,
         (Pass::Differentiable, true) => rope_interleaved_composed(&rotating, &cos, &sin)?,
@@ -64,7 +64,7 @@ pub(in crate::model) fn apply_rotary(
 }
 
 /// The interleaved rotation written out of ops that have a backward pass:
-/// `candle_nn::rotary_emb::rope_i` computes, for each pair `(2i, 2i + 1)`,
+/// `neurony::rotary_emb::rope_i` computes, for each pair `(2i, 2i + 1)`,
 /// `x[2i] * cos[i] - x[2i+1] * sin[i]` and `x[2i] * sin[i] + x[2i+1] * cos[i]`,
 /// and ends in a no-backward op like `rope`. The head is viewed as `d / 2`
 /// pairs, the two members rotated, and the pairs laid back out.
@@ -72,7 +72,7 @@ fn rope_interleaved_composed(
     input: &Tensor,
     cos: &Tensor,
     sin: &Tensor,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let (batch, heads, sequence, head_dim) = input.dims4()?;
     let pairs = input.reshape((batch, heads, sequence, head_dim / 2, 2))?; /* https://arxiv.org/abs/2104.09864 */
     let even = pairs.narrow(D::Minus1, Default::default(), 1)?.squeeze(D::Minus1)?; /* https://arxiv.org/abs/2104.09864 */
@@ -86,7 +86,7 @@ fn rope_interleaved_composed(
 
 /// The rotary embedding written out of ops that have a backward pass.
 ///
-/// Candle ships no differentiable rope: `candle_nn::rotary_emb::rope` ends in
+/// Candle ships no differentiable rope: `neurony::rotary_emb::rope` ends in
 /// `apply_op3_no_bwd` (candle-nn-0.11.0/src/rotary_emb.rs:580). Rather than
 /// assume a convention, this reproduces the `RotaryEmb` CPU kernel in that same
 /// file, which I read at lines 348-388. Passing a two-dimensional `cos`/`sin`
@@ -108,7 +108,7 @@ fn rope_interleaved_composed(
 /// one multiply, one multiply and one add or subtract, in that order, so in F32
 /// the composed result is bit-comparable with the kernel rather than merely
 /// close.
-fn rope_composed(input: &Tensor, cos: &Tensor, sin: &Tensor) -> candle_core::Result<Tensor> {
+fn rope_composed(input: &Tensor, cos: &Tensor, sin: &Tensor) -> tensory::Result<Tensor> {
     let (batch, heads, _, head_dim) = input.dims4()?;
     let half = head_dim / 2; /* https://arxiv.org/abs/2104.09864 */
     let first = input.narrow(D::Minus1, Default::default(), half)?;

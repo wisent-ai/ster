@@ -1,7 +1,7 @@
 //! The types a config key is read as, each with the name a refusal of a
 //! key stated with another type gives it.
 
-use serde_json::{Map, Value};
+use dane::{Map, Value};
 
 /// A type a config key is read as, and how a refusal names it.
 pub(crate) trait Kind<'a>: Sized {
@@ -21,6 +21,7 @@ impl Kind<'_> for usize {
 impl Kind<'_> for u32 {
     const KIND: &'static str = "a token id, a whole number below 4294967296";
     fn read(value: &Value) -> Option<Self> {
+        // discarded: a whole number past u32 is no token id, which the caller refuses naming KIND.
         value.as_u64().and_then(|whole| u32::try_from(whole).ok())
     }
 }

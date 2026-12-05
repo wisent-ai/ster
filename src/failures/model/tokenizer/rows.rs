@@ -1,5 +1,5 @@
 //! How one row of a vocabulary file, and one entry of the tokenizer config's
-//! `added_tokens_decoder`, fail to be read (src/runtime/vocabulary.rs and
+//! `added_tokens_decoder`, fail to be read (src/runtime/vocabulary/mod.rs and
 //! vocabulary/tiktoken.rs): one cause for each way a row or an entry is out
 //! of its form.
 
@@ -76,7 +76,7 @@ pub static ADDED_NOT_OBJECT: Cause = Cause {
     cause: "the tokenizer config's added_tokens_decoder is not an object of id to token, the form Transformers writes it in",
     observed: "added_tokens_decoder: {value}; config: {config}",
     remedy: RESTORE,
-    test: "tests/models/families/tokenizer.sh::added_tokens_that_are_not_an_object_are_refused",
+    test: "tests/models/families/tokenizer/special.sh::added_tokens_that_are_not_an_object_are_refused",
 };
 
 pub static ADDED_KEY_NOT_ID: Cause = Cause {
@@ -88,7 +88,7 @@ pub static ADDED_KEY_NOT_ID: Cause = Cause {
     cause: "the tokenizer config's added_tokens_decoder keys an entry {key}, which is not a token id: each key is the id, a whole number, of the token its entry spells",
     observed: "entry {key}: {value}; config: {config}",
     remedy: RESTORE,
-    test: "tests/models/families/tokenizer.sh::an_added_token_keyed_by_no_id_is_refused",
+    test: "tests/models/families/tokenizer/special.sh::an_added_token_keyed_by_no_id_is_refused",
 };
 
 pub static ADDED_CONTENT_ABSENT: Cause = Cause {
@@ -100,5 +100,5 @@ pub static ADDED_CONTENT_ABSENT: Cause = Cause {
     cause: "entry {key} of the tokenizer config's added_tokens_decoder has no `content` string, which spells the token the id stands for",
     observed: "entry {key}: {value}; config: {config}",
     remedy: RESTORE,
-    test: "tests/models/families/tokenizer.sh::an_added_token_without_its_content_is_refused",
+    test: "tests/models/families/tokenizer/special.sh::an_added_token_without_its_content_is_refused",
 };

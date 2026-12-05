@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, greedyGeneration, nativeDocument } from '../../qualification/inputs.mjs';
 import { float32Tensors } from '../../qualification/tensors.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('vectors/ablate', async run => {
     const { model, declarationBytes } = await createCheckpoint(run, 'model');
     const { model: otherModel } = await createCheckpoint(run, 'other-model');
-    const pairs = realpathSync(run.input('STER_TEST_PAIRS'));
+    const pairs = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_PAIRS`));
     const pairBytes = readFileSync(pairs);
     run.report.inputs.push({ path: pairs, sha256: digest(pairBytes) });
     const artifactPath = join(run.fixture, 'direction.json');
@@ -26,8 +27,8 @@ await qualify('vectors/ablate', async run => {
         `model.layers.${vector.layer}.self_attn.o_proj.weight`,
         `model.layers.${vector.layer}.mlp.down_proj.weight`,
     ]));
-    const strengthText = run.input('STER_TEST_ABLATION_STRENGTH');
-    const strength = nativeDocument(strengthText, 'STER_TEST_ABLATION_STRENGTH');
+    const strengthText = run.input(`${ENVIRONMENT_PREFIX}TEST_ABLATION_STRENGTH`);
+    const strength = nativeDocument(strengthText, `${ENVIRONMENT_PREFIX}TEST_ABLATION_STRENGTH`);
     const output = join(run.fixture, 'ablated');
     const report = JSON.parse((await run.cli(['vector', 'ablate', '--model', model, '--vector', artifactPath,
         '--strength', strengthText, '--output', output], SUCCESS)).stdout);
@@ -74,7 +75,7 @@ await qualify('vectors/ablate', async run => {
     run.report.states.push({ kind: 'permanent-generation-effect', prompt, baseline, generated, native: consumed.document });
 
     // The zero projection coefficient is the mathematical no-op refusal boundary:
-    // https://github.com/wisent-ai/ster/blob/main/src/tune/artifact/ablate.rs
+    // the product's repository, src/tune/artifact/ablate.rs
     const zero = 0;
     const unchanged = join(run.fixture, 'zero-strength');
     await run.cli(['vector', 'ablate', '--model', model, '--vector', artifactPath,

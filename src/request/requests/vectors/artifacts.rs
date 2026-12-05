@@ -2,18 +2,17 @@
 //! inspecting and comparing them, projecting pairs onto one, a learning
 //! curve, and an ablation.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
-use super::super::{ModelRequest, Validate, defaults::*, require};
+use super::super::{ModelRequest, Validate, require};
 use super::{ARTIFACT, PAIRS};
 use ster::failures::request::too_few;
 use ster::{ChatChoice, Precision, TrainingMethod};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct InspectRequest {
-    #[serde(default)]
     pub(in crate::request) artifact: String,
 }
 
@@ -24,18 +23,17 @@ impl Validate for InspectRequest {
             "vector/inspect",
             "artifact",
             ARTIFACT,
-            "the ARTIFACT argument of `ster vector inspect`",
+            concat!("the ARTIFACT argument of `", ster::own_program!(), " vector inspect`"),
         )
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct CompareRequest {
     /// Steering artifacts fitted on one model, two or more.
     pub(in crate::request) artifacts: Vec<String>,
     /// Layers every artifact carries; all they share when absent.
-    #[serde(default)]
     pub(in crate::request) layers: Option<Vec<usize>>,
     /// Groups the artifacts are cut into, at most their count.
     pub(in crate::request) clusters: std::num::NonZeroUsize,
@@ -43,7 +41,7 @@ pub(in crate::request) struct CompareRequest {
 
 impl Validate for CompareRequest {
     fn validate(&self) -> Result<()> {
-        const ARGUMENT: &str = "the ARTIFACT arguments of `ster vector compare`";
+        const ARGUMENT: &str = concat!("the ARTIFACT arguments of `", ster::own_program!(), " vector compare`");
         for (index, artifact) in self.artifacts.iter().enumerate() {
             require(artifact, "vector/compare", &format!("artifacts[{index}]"), ARTIFACT, ARGUMENT)?;
         }
@@ -61,14 +59,12 @@ impl Validate for CompareRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct ProjectRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
     pub(in crate::request) pairs: String,
-    #[serde(default)]
     pub(in crate::request) vector: String,
     /// The layer every side is read at; required.
     pub(in crate::request) layer: usize,
@@ -76,9 +72,8 @@ pub(in crate::request) struct ProjectRequest {
     pub(in crate::request) strength: f64,
     /// Principal components to project onto; required.
     pub(in crate::request) components: std::num::NonZeroUsize,
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
+    /// Absent applies the model's own template when it publishes one.
+    pub(in crate::request) chat_template: Option<ChatChoice>,
     pub(in crate::request) precision: Precision,
 }
 
@@ -90,25 +85,28 @@ impl Validate for ProjectRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct CurveRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
     pub(in crate::request) pairs: String,
-    #[serde(default = "default_layers")]
-    pub(in crate::request) layers: String,
+    /// The layers fitted, as `--layers` takes them; absent fits every layer.
+    pub(in crate::request) layers: Option<String>,
     /// caa, pca or logistic; required.
     pub(in crate::request) method: TrainingMethod,
     /// Fraction of the pairs held out to score on; required.
     pub(in crate::request) holdout: f64,
     /// Numbers of pairs to fit on; required.
     pub(in crate::request) sizes: Vec<std::num::NonZeroUsize>,
-    #[serde(default = "default_chat_template")]
-    pub(in crate::request) chat_template: ChatChoice,
-    #[serde(default = "default_precision")]
+    /// Absent applies the model's own template when it publishes one.
+    pub(in crate::request) chat_template: Option<ChatChoice>,
     pub(in crate::request) precision: Precision,
+    /// The positions each side's read keeps, as `--position` takes them;
+    /// required.
+    pub(in crate::request) position: String,
+    #[data(flatten)]
+    pub(in crate::request) estimator: super::EstimatorRequest,
 }
 
 impl Validate for CurveRequest {
@@ -129,16 +127,14 @@ impl Validate for CurveRequest {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct AblateRequest {
-    #[serde(flatten)]
+    #[data(flatten)]
     pub(in crate::request) model: ModelRequest,
-    #[serde(default)]
     pub(in crate::request) vector: String,
     /// Share of the direction removed from every write; required.
     pub(in crate::request) strength: f64,
-    #[serde(default)]
     pub(in crate::request) output: String,
 }
 

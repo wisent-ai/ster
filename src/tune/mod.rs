@@ -18,43 +18,63 @@
 //! Two properties hold across all four and are structural rather than
 //! conventional:
 //!
-//! * **Only what the run created trains.** `Runtime::load_trainable` maps the
-//!   base weights read-only and registers nothing but the low-rank pairs in the
-//!   `VarMap`; a reward run adds its scalar head to that same map. The
-//!   optimizer is constructed from `varmap.all_vars()`, so there is no base
-//!   weight it could reach even if a loss asked for one.
+//! * **Only what the run created trains, unless the run says `--full`.**
+//!   `Runtime::load_trainable` maps the base weights read-only and registers
+//!   nothing but the low-rank pairs in the `VarMap`; a reward run adds its
+//!   scalar head to that same map. The optimizer is constructed from
+//!   `varmap.all_vars()`, so there is no base weight it could reach even if a
+//!   loss asked for one. A full-parameter run (`Runtime::load_full_at`)
+//!   registers every base weight in the map instead, and nothing else.
 //! * **The frozen reference is free.** Because `B` starts at zero, the base
 //!   weights *are* the model every adapter started as. Any objective that needs
 //!   a reference — the preference losses, the policy gradient's KL — gets it by
 //!   skipping the adapters for one pass rather than by loading a second
-//!   checkpoint.
+//!   checkpoint. A full-parameter run has no adapters to skip: direct
+//!   preference optimization scores its reference before the first step, and
+//!   the policy gradient's KL is refused with `--full`.
+//!
+//! Every objective trains data-parallel across the ranks `Durable::world`
+//! names (src/distributed): `run` deals each step's batch out among them and
+//! the optimizer averages their gradients.
 //!
 //! The four objectives live in `objective`, the two operations that read or
 //! rewrite a trained adapter live in `artifact`, and what more than one of
-//! them needs is here and in `preflight`, `examples` and `batch`.
+//! them needs is here and in `preflight`, `examples`, `batch` and `run`, the
+//! last the steps of a training loop that do not depend on its objective.
 
 mod artifact;
 mod batch;
 mod checkpoint;
+#[path = "data/encode.rs"]
 mod encode;
+#[path = "data/examples.rs"]
 mod examples;
+#[path = "data/imported.rs"]
 mod imported;
 mod objective;
 mod preflight;
+mod run;
+mod validation;
+
+pub use validation::{Evaluation, Keep, Validation, ValidationReport};
 
 pub use artifact::{
-    AblationReport, EvaluateOptions, EvaluateReport, EvaluatedExample, ExportReport, MergeReport,
-    ablate, evaluate, export_peft, merge, warn_on_provenance,
+    AblationReport, EvaluateOptions, EvaluateReport, EvaluatedExample, ExportReport, ImportReport,
+    MergeReport, ablate, evaluate, export_peft, import_peft, merge, warn_on_provenance,
 };
-pub use checkpoint::{Durable, Position, digest, identity};
+pub use checkpoint::{AdamSettings, Cadence, Durable, Position, default_directory, digest, identity};
+pub(crate) use artifact::{read_tensors, write_checkpoint};
 pub use examples::{Example, ExampleSet};
 pub use objective::{
-    BipoOptions, BipoReport, DecideOptions as DecideTuneOptions, DecideReport, DpoLoss, DpoOptions,
-    DpoReport, GrpoIteration, GrpoOptions, GrpoReport, Reward, RewardHead, RewardModel,
-    RewardOptions, RewardReport, Rollout, SftOptions, SftReport, StrengthCandidate,
+    AdvantageScale, Aggregate, BipoOptions, BipoReport, Clip, DecideOptions as DecideTuneOptions,
+    DecideReport, DpoLoss, DpoOptions, DpoReport, Environment, GrpoIteration, GrpoOptions, LossSettings,
+    GrpoReport, Objective, Partner, Play, Ratio, ReferenceSource, Resample, Reward, RewardHead,
+    RewardModel, RewardOptions, RewardReport, RolloutSettings, Rollout, Servers, SftOptions,
+    SftReport, StrengthCandidate, Neutral, NeutralReport,
     StrengthOptions, StrengthReport, UserSimulator, bipo, decide, dpo, grpo, reward, rollout, sft,
     strengths,
 };
+pub use objective::{ReftOptions, ReftReport, check_reft, reft};
 
 use crate::lora;
 
@@ -91,29 +111,37 @@ fn schedule(base: f64, step: usize, total: usize, warmup: usize) -> f64 {
 /// artifact knows about itself, including the shape of every tensor it
 /// carries, without loading a model. Auditing which layers and projections an
 /// adapter touches should not cost a multi-gigabyte mmap.
-pub fn inspect(artifact: &lora::Artifact) -> serde_json::Value {
-    // `Spec::scale` is the same ratio, but an artifact is not a spec: a file
-    // this inspector did not produce may name a rank of zero, and then it has
-    // no scale at all, which is said as null rather than as a number.
-    let scale = (artifact.rank != 0).then(|| artifact.alpha / artifact.rank as f64);
-    serde_json::json!({
-        "adapter": {
-            "schema_version": artifact.schema_version,
-            "product": artifact.product,
-            "kind": artifact.kind.name(),
-            "model": artifact.model,
-            "model_revision": artifact.model_revision,
-            "rank": artifact.rank,
-            "alpha": artifact.alpha,
-            "scale": scale,
-            "targets": artifact.targets.iter().map(|target| target.name()).collect::<Vec<_>>(),
-            "layers": artifact.layers,
-            "hidden_size": artifact.hidden_size,
-            "tensors": artifact.tensors.iter().map(|(name, tensor)| serde_json::json!({
-                "name": name,
-                "shape": tensor.dims(),
-            })).collect::<Vec<_>>(),
-            "train": artifact.train,
+pub fn inspect(artifact: &lora::Artifact) -> dane::Value {
+    // `Artifact::scale` is the same ratio, but a file this inspector did not
+    // produce may name a rank of zero, and then it has no scale at all, which
+    // is said as null rather than as a number.
+    let scale = (artifact.rank != 0).then(|| artifact.scale());
+    let mut adapter = dane::json!({
+        "schema_version": artifact.schema_version,
+        "product": artifact.product,
+        "kind": artifact.kind.name(),
+        "model": artifact.model,
+        "model_revision": artifact.model_revision,
+        "rank": artifact.rank,
+        "alpha": artifact.alpha,
+        "scale": scale,
+        "targets": artifact.targets.iter().map(|target| target.name()).collect::<Vec<_>>(),
+        "layers": artifact.layers,
+        "hidden_size": artifact.hidden_size,
+        "tensors": artifact.tensors.iter().map(|(name, tensor)| dane::json!({
+            "name": name,
+            "shape": tensor.dims(),
+        })).collect::<Vec<_>>(),
+        "train": artifact.train,
+    });
+    // A variant is said only when it is on, as the sidecar says it, so the
+    // inspection of a plain adapter reads as it always has.
+    if let dane::Value::Object(fields) = &mut adapter {
+        for (field, on) in [("rank_stabilized", artifact.rank_stabilized), ("decomposed", artifact.decomposed)] {
+            if on {
+                fields.insert(field.to_owned(), dane::Value::from(true));
+            }
         }
-    })
+    }
+    dane::json!({ "adapter": adapter })
 }

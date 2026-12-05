@@ -7,21 +7,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
 
 use crate::failures::{file, refuse, workspace::store};
 
 /// What the workspace document is called in a refusal of its file.
-const RECORD: &str = "the Ster workspace";
+const RECORD: &str = concat!("the ", crate::own_name!(), " workspace");
 
 /// What the file a workspace change is first written to is called.
-const TEMPORARY: &str = "the draft of the Ster workspace";
+const TEMPORARY: &str = concat!("the draft of the ", crate::own_name!(), " workspace");
 
 pub(super) const WORKSPACE_SCHEMA: &str = "ster.workspace.v1";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, ToData, FromData)]
+#[data(deny_unknown_fields)]
 pub(super) struct PairSetEntry {
     pub(super) id: String,
     pub(super) digest: String,
@@ -30,13 +30,13 @@ pub(super) struct PairSetEntry {
     pub(super) pair_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, ToData, FromData)]
+#[data(deny_unknown_fields)]
 pub(super) struct WorkspaceState {
     schema: String,
-    #[serde(default)]
+    #[data(default)]
     pub(super) active_pair_set: Option<String>,
-    #[serde(default)]
+    #[data(default)]
     pub(super) pair_sets: Vec<PairSetEntry>,
 }
 
@@ -66,7 +66,7 @@ pub(super) fn load_state() -> Result<WorkspaceState> {
         }
         Err(error) => return Err(file::read::refusal(RECORD, &path, &error)),
     };
-    let state: WorkspaceState = serde_json::from_slice(&bytes)
+    let state: WorkspaceState = dane::from_slice(&bytes)
         .map_err(|error| file::json::refusal(RECORD, store::FORM, &path, &error))?;
     if state.schema != WORKSPACE_SCHEMA {
         return Err(refuse(
@@ -91,15 +91,17 @@ pub(super) fn save_state(state: &WorkspaceState) -> Result<()> {
 
 /// Create `directory` of the workspace under `root`, or refuse naming it.
 pub(super) fn create_directory(root: &Path, directory: &Path) -> Result<()> {
+    // lifetime: the workspace directory is the user's, kept across runs until they remove it.
     fs::create_dir_all(directory).map_err(|error| {
         let left = format!("nothing was written under {}", root.display());
-        file::write::refusal("creating", "the Ster workspace directory", directory, &left, &error)
+        file::write::refusal("creating", concat!("the ", crate::own_name!(), " workspace directory"), directory, &left, &error)
     })
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
     let mut handle = OpenOptions::new()
+        // lifetime: the draft is renamed over the workspace document below, or removed by `discard` when the write fails.
         .create_new(true)
         .write(true)
         .open(&temporary)
@@ -143,7 +145,7 @@ const STATE_FILE: &str = "workspace.json";
 /// `~/.local/share/ster`.
 pub(super) fn workspace_root() -> Result<PathBuf> {
     if let Some(root) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(root).join("ster"));
+        return Ok(PathBuf::from(root).join(crate::names::ID));
     }
     let home = std::env::var_os("HOME").filter(|value| !value.is_empty()).ok_or_else(|| {
         let said = |name: &str| match std::env::var_os(name) {
@@ -152,7 +154,7 @@ pub(super) fn workspace_root() -> Result<PathBuf> {
         };
         refuse(&store::HOME_UNSET, &[("xdg", &said("XDG_DATA_HOME")), ("home", &said("HOME"))])
     })?;
-    Ok(PathBuf::from(home).join(".local/share/ster"))
+    Ok(PathBuf::from(home).join(".local/share").join(crate::names::ID))
 }
 
 pub(super) fn state_path() -> Result<PathBuf> {

@@ -6,8 +6,8 @@
 //! layer predicts every stream from all of them before its block and
 //! corrects every stream by what the block did to the first after it.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{D, DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use super::norm::{Norm, NormSpec};
 use crate::model::Pass;
@@ -35,7 +35,7 @@ impl AltUp {
         hidden: usize,
         streams: usize,
         norms: NormSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         Ok(Self {
             prediction: linear_no_bias(streams, streams * streams, builder.pp("prediction_coefs"))?,
             correction: linear_no_bias(streams, streams, builder.pp("correction_coefs"))?,
@@ -49,7 +49,7 @@ impl AltUp {
 
     /// `tanh(modality_router(router_norm(x) / hidden_size))`, one weight per
     /// stream, in F32.
-    fn modalities(&self, active: &Tensor, pass: Pass) -> candle_core::Result<Tensor> {
+    fn modalities(&self, active: &Tensor, pass: Pass) -> tensory::Result<Tensor> {
         let routed = self
             .router
             .forward(&(self.router_norm.forward(active, pass)? / self.hidden as f64)?)?;
@@ -62,7 +62,7 @@ impl AltUp {
         &self,
         streams: &[Tensor],
         pass: Pass,
-    ) -> candle_core::Result<Vec<Tensor>> {
+    ) -> tensory::Result<Vec<Tensor>> {
         let (batch, sequence, _) = streams[0].dims3()?;
         let coefficients = self
             .prediction
@@ -94,7 +94,7 @@ impl AltUp {
         predictions: &[Tensor],
         activated: &Tensor,
         pass: Pass,
-    ) -> candle_core::Result<Vec<Tensor>> {
+    ) -> tensory::Result<Vec<Tensor>> {
         let innovation = (activated - &predictions[0])?;
         let coefficients = (self.correction.forward(
             &self
@@ -112,7 +112,7 @@ impl AltUp {
 
     /// The first corrected stream times `correct_output_scale`, which the
     /// per-layer input gate reads.
-    pub(in crate::model) fn scaled(&self, corrected: &Tensor) -> candle_core::Result<Tensor> {
+    pub(in crate::model) fn scaled(&self, corrected: &Tensor) -> tensory::Result<Tensor> {
         corrected.broadcast_mul(&self.output_scale.to_dtype(corrected.dtype())?)
     }
 }
@@ -131,7 +131,7 @@ impl Laurel {
         hidden: usize,
         rank: usize,
         norms: NormSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         Ok(Self {
             left: linear_no_bias(hidden, rank, builder.pp("linear_left"))?,
             right: linear_no_bias(rank, hidden, builder.pp("linear_right"))?,
@@ -143,7 +143,7 @@ impl Laurel {
         &self,
         normed: &Tensor,
         pass: Pass,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         normed
             + self
                 .norm
@@ -166,8 +166,8 @@ impl StreamProjections {
         builder: &VarBuilder<'_>,
         hidden: usize,
         streams: usize,
-    ) -> candle_core::Result<Self> {
-        let all = |name: &str| -> candle_core::Result<Vec<Linear>> {
+    ) -> tensory::Result<Self> {
+        let all = |name: &str| -> tensory::Result<Vec<Linear>> {
             (0..streams - 1)
                 .map(|index| linear_no_bias(hidden, hidden, builder.pp(format!("{name}.{index}"))))
                 .collect()
@@ -179,7 +179,7 @@ impl StreamProjections {
     }
 
     /// The extra streams the first one starts beside.
-    pub(in crate::model) fn spread(&self, first: &Tensor) -> candle_core::Result<Vec<Tensor>> {
+    pub(in crate::model) fn spread(&self, first: &Tensor) -> tensory::Result<Vec<Tensor>> {
         self.into
             .iter()
             .map(|projection| matched(&projection.forward(first)?, first))
@@ -192,7 +192,7 @@ impl StreamProjections {
         &self,
         first: &Tensor,
         rest: &[Tensor],
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let mut sum = first.clone();
         for (projection, stream) in self.out.iter().zip(rest) {
             sum = (sum + matched(&projection.forward(stream)?, first)?)?;
@@ -202,7 +202,7 @@ impl StreamProjections {
 }
 
 /// `stream` rescaled to the root-mean-square of `target`, per position.
-fn matched(stream: &Tensor, target: &Tensor) -> candle_core::Result<Tensor> {
+fn matched(stream: &Tensor, target: &Tensor) -> tensory::Result<Tensor> {
     let target_magnitude = target.sqr()?.mean_keepdim(D::Minus1)?.sqrt()?;
     let magnitude = stream
         .sqr()?

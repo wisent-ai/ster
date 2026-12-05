@@ -1,5 +1,5 @@
 //! How rewriting a checkpoint with a trained adapter fails
-//! (src/tune/artifact/merge.rs, export.rs, merge/checkpoint.rs): fitting
+//! (src/tune/artifact/merge/mod.rs, export.rs, merge/checkpoint.rs): fitting
 //! the adapter to the checkpoint it names, and reading and writing the
 //! checkpoint directory a merge or an ablation produces.
 
@@ -17,7 +17,7 @@ pub static REWARD_UNMERGEABLE: Cause = Cause {
     failed: "merging adapter {path}",
     cause: "the artifact is a {kind} model, not a generation adapter: a merge folds an adapter's low-rank updates into the base and writes no head, so the merged model would drop the head the reward model was trained to score with",
     observed: "kind: {kind}; model: {model}",
-    remedy: "name an artifact ster tune sft, dpo, grpo or decide wrote; `ster tune inspect {path}` prints an artifact's kind",
+    remedy: concat!("name an artifact ", crate::own_program!(), " tune sft, dpo, grpo or decide wrote; `", crate::own_program!(), " tune inspect {path}` prints an artifact's kind"),
     test: "tests/tuning/scales/rewrite.sh::a_reward_model_is_refused_by_merge",
 };
 
@@ -29,7 +29,7 @@ pub static REWARD_UNEXPORTABLE: Cause = Cause {
     failed: "exporting adapter {path}",
     cause: "the artifact is a {kind} model, not a generation adapter: a PEFT adapter directory holds low-rank updates only and has no place for the reward model's head",
     observed: "kind: {kind}; model: {model}",
-    remedy: "export an artifact ster tune sft, dpo, grpo or decide wrote; `ster tune inspect {path}` prints an artifact's kind",
+    remedy: concat!("export an artifact ", crate::own_program!(), " tune sft, dpo, grpo or decide wrote; `", crate::own_program!(), " tune inspect {path}` prints an artifact's kind"),
     test: "tests/tuning/scales/rewrite.sh::a_reward_model_is_refused_by_export",
 };
 
@@ -53,7 +53,7 @@ pub static GGUF_UNMERGEABLE: Cause = Cause {
     failed: "merging artifact {path}",
     cause: "{model} is a GGUF checkpoint, and an adapter is merged into safetensors weights only: a GGUF base holds quantized tensors, and writing them back dequantized would publish a model of another size and precision under the base's name",
     observed: "{model}: a .gguf file",
-    remedy: "run the adapter on it unmerged (`ster generate --model {model} --adapter {path} --prompt …`), or merge into the base model's safetensors release",
+    remedy: concat!("run the adapter on it unmerged (`", crate::own_program!(), " generate --model {model} --adapter {path} --prompt …`), or merge into the base model's safetensors release"),
     test: "tests/tuning/scales/rewrite.sh::a_gguf_checkpoint_is_refused_by_merge",
 };
 
@@ -65,7 +65,7 @@ pub static GGUF_UNEXPORTABLE: Cause = Cause {
     failed: "exporting artifact {path}",
     cause: "{model} is a GGUF checkpoint, and a PEFT adapter names the modules of the base model's safetensors release, which a GGUF file's tensor names are not",
     observed: "{model}: a .gguf file",
-    remedy: "export against the base model's safetensors release (`ster tune export --model <release> --adapter {path} --format peft --output <directory>`)",
+    remedy: concat!("export against the base model's safetensors release (`", crate::own_program!(), " tune export --model <release> --adapter {path} --format peft --output <directory>`)"),
     test: "tests/tuning/scales/rewrite.sh::a_gguf_checkpoint_is_refused_by_export",
 };
 
@@ -75,9 +75,9 @@ pub static GGUF_UNABLATABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "ablating artifact {path}",
-    cause: "{model} is a GGUF checkpoint, and a direction is projected out of safetensors weights only: a GGUF file holds quantized tensors Ster does not write back",
+    cause: concat!("{model} is a GGUF checkpoint, and a direction is projected out of safetensors weights only: a GGUF file holds quantized tensors ", crate::own_name!(), " does not write back"),
     observed: "{model}: a .gguf file",
-    remedy: "ablate the base model's safetensors release (`ster vector ablate --model <release> --vector {path} --strength <share> --output <directory>`)",
+    remedy: concat!("ablate the base model's safetensors release (`", crate::own_program!(), " vector ablate --model <release> --vector {path} --strength <share> --output <directory>`)"),
     test: "tests/tuning/scales/rewrite.sh::a_gguf_checkpoint_is_refused_by_ablate",
 };
 
@@ -111,10 +111,10 @@ pub static PROJECTION_ABSENT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "{step} the {target} projection of layer {layer}",
-    cause: "this model has no {target} projection at layer {layer}",
-    observed: "artifact targets: {targets}",
-    remedy: "name the checkpoint the artifact was trained on",
-    test: "tests/tuning/scales/rewrite.sh::a_layer_without_the_projection_is_refused",
+    cause: "this model has no single {target} projection at layer {layer}: its family keeps that weight in experts, in a state-space or linear-attention mixer, or in no one tensor, so there is none to rewrite",
+    observed: "model: {model}; artifact: {path}",
+    remedy: concat!("use the artifact at run time on this model (`", crate::own_program!(), " generate --model {model}` with it), since a family without a {target} projection has none to rewrite"),
+    test: "tests/tuning/families/rewrite.sh::a_layer_without_the_projection_is_refused",
 };
 
 pub static FUSED_UNEXPORTABLE: Cause = Cause {
@@ -125,8 +125,8 @@ pub static FUSED_UNEXPORTABLE: Cause = Cause {
     failed: "exporting the {target} projection of layer {layer}",
     cause: "this model stores the {target} projection fused with others in one tensor, and PEFT has no module of its own for one part of a fused tensor",
     observed: "tensor: {tensor}",
-    remedy: "merge the adapter with `ster tune merge --model {model} --adapter {path}` instead, which writes the update into the rows the projection owns",
-    test: "tests/tuning/scales/rewrite.sh::a_fused_projection_is_refused_for_export",
+    remedy: concat!("merge the adapter with `", crate::own_program!(), " tune merge --model {model} --adapter {path}` instead, which writes the update into the rows the projection owns"),
+    test: "tests/tuning/families/rewrite.sh::a_fused_projection_is_refused_for_export",
 };
 
 pub static TRANSPOSED_UNEXPORTABLE: Cause = Cause {
@@ -137,8 +137,8 @@ pub static TRANSPOSED_UNEXPORTABLE: Cause = Cause {
     failed: "exporting the {target} projection of layer {layer}",
     cause: "this model stores the {target} projection transposed (GPT-2's Conv1D), and a PEFT LoRA module's factors are laid out for a Linear weight, so PEFT would apply them to the wrong axes",
     observed: "tensor: {tensor}",
-    remedy: "merge the adapter with `ster tune merge --model {model} --adapter {path}` instead",
-    test: "tests/tuning/scales/rewrite.sh::a_transposed_projection_is_refused_for_export",
+    remedy: concat!("merge the adapter with `", crate::own_program!(), " tune merge --model {model} --adapter {path}` instead"),
+    test: "tests/tuning/families/rewrite.sh::a_transposed_projection_is_refused_for_export",
 };
 
 pub static FUSED_UNABLATABLE: Cause = Cause {
@@ -147,9 +147,9 @@ pub static FUSED_UNABLATABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "ablating the {target} projection of layer {layer}",
-    cause: "this model stores the {target} projection fused with others in one tensor, and an ablation rewrites each projection's whole tensor: Ster does not rewrite one part of a fused tensor",
+    cause: concat!("this model stores the {target} projection fused with others in one tensor, and an ablation rewrites each projection's whole tensor: ", crate::own_name!(), " does not rewrite one part of a fused tensor"),
     observed: "tensor: {tensor}",
-    remedy: "ablate a checkpoint of a family that stores each projection as its own tensor, or steer at run time with `ster generate --model {model} --vector {path}`",
+    remedy: concat!("ablate a checkpoint of a family that stores each projection as its own tensor, or steer at run time with `", crate::own_program!(), " generate --model {model} --vector {path}`"),
     test: "tests/tuning/scales/rewrite.sh::a_fused_projection_is_refused_for_ablation",
 };
 
@@ -161,7 +161,7 @@ pub static TENSOR_MISSING: Cause = Cause {
     failed: "{step} the {target} projection of layer {layer}",
     cause: "{holder} holds no tensor {name}",
     observed: "{holder}: {count} tensors",
-    remedy: "name the checkpoint and the artifact that belong together: `ster tune inspect` prints the artifact's tensors",
+    remedy: concat!("name the checkpoint and the artifact that belong together: `", crate::own_program!(), " tune inspect` prints the artifact's tensors"),
     test: "tests/tuning/scales/rewrite.sh::a_checkpoint_without_the_projection_is_refused",
 };
 
@@ -173,7 +173,7 @@ pub static UPDATE_UNFIT: Cause = Cause {
     failed: "{step} the {target} projection of layer {layer}",
     cause: "the update the artifact carries has another shape than {name} as the checkpoint stores it: the artifact was trained on another model or width",
     observed: "{name}: {shape} in {path}; Candle answered: {error}",
-    remedy: "name the checkpoint the artifact was trained on; `ster tune inspect` prints the model and the shapes the artifact holds",
+    remedy: concat!("name the checkpoint the artifact was trained on; `", crate::own_program!(), " tune inspect` prints the model and the shapes the artifact holds"),
     test: "tests/tuning/scales/rewrite.sh::an_update_that_does_not_fit_is_refused",
 };
 
@@ -184,8 +184,8 @@ pub static UPDATE_UNCOMPUTED: Cause = Cause {
     exit: None,
     failed: "{step} the {target} projection of layer {layer}",
     cause: "the shapes fit, and the device did not compute the update into {name}: it has no memory left for the dense update, or does not compute in the weight's dtype",
-    observed: "{name}: {shape} in {path}; the device answered: {error}",
-    remedy: "run again with `--device cpu`, where the update is computed in host memory",
+    observed: "{name}: {shape}, stored in the checkpoint of {model}; the device answered: {error}",
+    remedy: "store {name} in a dtype Candle computes in (f32, f16 or bf16) and run again; on a machine out of memory, free host memory first",
     test: "tests/tuning/scales/rewrite.sh::an_update_the_device_does_not_compute_is_refused",
 };
 
@@ -242,7 +242,7 @@ pub static WRITE: Operation = Operation {
 /// `ster tune merge`: an adapter folded into its base checkpoint.
 pub static MERGE: Operation = Operation {
     id: "ster.tune.merge",
-    entries: &["ster tune merge", "ster request tune/merge"],
+    entries: &[concat!(crate::own_program!(), " tune merge"), concat!(crate::own_program!(), " request tune/merge")],
     uses: &[&FIT, &WRITE],
     summary: "fold a LoRA adapter into its base's safetensors weights and write a standalone checkpoint",
     docs: DOCS,
@@ -253,7 +253,7 @@ pub static MERGE: Operation = Operation {
 /// `ster tune export`: an adapter written as a PEFT adapter directory.
 pub static EXPORT: Operation = Operation {
     id: "ster.tune.export",
-    entries: &["ster tune export", "ster request tune/export"],
+    entries: &[concat!(crate::own_program!(), " tune export"), concat!(crate::own_program!(), " request tune/export")],
     uses: &[&FIT, &WRITE],
     summary: "write a LoRA adapter as a PEFT adapter directory for vLLM and peft, beside its base's tokenizer",
     docs: DOCS,

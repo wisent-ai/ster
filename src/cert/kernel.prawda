@@ -1,0 +1,36 @@
+# concept_projection_clamp_v1: the kernel_proof of a wisent.inference-receipt.v1.
+#
+# h is one layer's activation, v a concept's direction, tau the concept's
+# threshold. The result is p followed by h':
+#
+#   p  = sum_i h_i * v_i, a sequential left fold from 0.0 in IEEE binary64
+#        (no `approximate reassociation`, so it is never reordered and a
+#        certificate of it is `verified`, never `bounded`);
+#   h' = h - c * v when tau < p, and h - 0.0 * v, which is h, otherwise.
+#
+# The coefficient c = (p - tau) / sum_i v_i^2 is an input: the language has
+# no floating-point division (`div` is the truncating Int quotient and has
+# no Float version), so the caller computes c in binary64 from the p above
+# and the specification checks everything around it: the projection, the
+# decision to steer and the update. With that c, the projection of h' onto
+# v is tau up to the rounding of the update.
+spec concept_projection_clamp_v1(h: [Float], v: [Float], tau: Float, c: Float) -> [Float] =
+  cons(dot(h, v), zip_with(sub, h, scale(v, pick(less(tau, dot(h, v)), c, 0.0))))
+requires len(h) = len(v)
+# the hidden size of an 8-billion-parameter model's residual stream (Llama 3 8B: 4096)
+workload size 4096
+test sizes 0 1 2 7 100
+test seeds 3 5
+bench samples 5
+search iterations 8 nodes 5000
+usage calls 1000000
+optimize latency
+targets cpu
+confidence 0.9
+# above the bound: p = 0.5, tau = 0.125, c = (0.5 - 0.125) / 1.0 = 0.375
+example h = [0.5, 0.25] v = [1.0, 0.0] tau = 0.125 c = 0.375 -> [0.5, 0.125, 0.25]
+# within the bound: p = 0.25 is not above tau = 0.5, so h is unchanged
+example h = [0.5, 0.25] v = [0.0, 1.0] tau = 0.5 c = -0.25 -> [0.25, 0.5, 0.25]
+# a direction that is not a unit vector: p = 6.0, sum v_i^2 = 4.0,
+# c = (6.0 - 2.0) / 4.0 = 1.0, and the projection of h' is 2.0 = tau
+example h = [1.0, 2.0, 3.0] v = [0.0, 0.0, 2.0] tau = 2.0 c = 1.0 -> [6.0, 1.0, 2.0, 1.0]

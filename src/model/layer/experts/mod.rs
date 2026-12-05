@@ -12,10 +12,11 @@ mod layouts;
 mod route;
 mod sparse_mixer;
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, VarBuilder, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{Linear, VarBuilder, linear_no_bias};
 
 use super::norm::{Norm, NormSpec};
+use crate::lora::{Adapters, Site, Target};
 use crate::model::{
     Activation, ExpertLayout, LatentExperts, MixtureOfExperts, NormKind, SharedExpert, SharedForm,
     SwigluLimit,
@@ -50,17 +51,23 @@ pub(in crate::model) struct Experts {
     /// DeepSeek-V4's hash routing on this layer: every token id's `top_k`
     /// experts, `tid2eid` flattened row by row.
     hash: Option<Vec<u32>>,
+    /// The adapters every routed expert of the layer shares, gate, up and
+    /// down (`expert_gate`, `expert_up`, `expert_down`); the shared expert
+    /// keeps none.
+    sites: [Site; 3],
 }
 
 impl Experts {
-    /// `builder` is the layer's; `layer` picks Step 3.5's clamps.
+    /// `builder` is the layer's; `layer` picks Step 3.5's clamps and the
+    /// routed experts' shared adapters in `adapters`.
     pub(in crate::model) fn load(
         builder: &VarBuilder<'_>,
         hidden: usize,
         spec: &MixtureOfExperts,
         activation: Activation,
         layer: usize,
-    ) -> candle_core::Result<Self> {
+        adapters: &Adapters,
+    ) -> tensory::Result<Self> {
         let count = spec.count;
         let intermediate = spec.intermediate;
         let (router, experts) = layouts::stored(builder, hidden, spec)?;
@@ -182,7 +189,7 @@ impl Experts {
                 norm,
             }) => {
                 let projection =
-                    |input: usize, output: usize, name: &str| -> candle_core::Result<Linear> {
+                    |input: usize, output: usize, name: &str| -> tensory::Result<Linear> {
                         let module = builder.pp(name);
                         let bias = if module.contains_tensor("bias") {
                             Some(module.get(output, "bias")?)
@@ -265,6 +272,11 @@ impl Experts {
             clamps,
             latent,
             hash,
+            sites: [
+                Site::at(adapters, layer, Target::ExpertGate),
+                Site::at(adapters, layer, Target::ExpertUp),
+                Site::at(adapters, layer, Target::ExpertDown),
+            ],
         })
     }
 }

@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Activation, Architecture, ExpertLayout, GateFunction, HyperConnections, HyperForm, Scoring,
@@ -77,7 +79,7 @@ pub(in crate::runtime::load::family) fn hy_v4(
             Incomplete,
             in raw,
             ["kv_lora_rank", "q_lora_rank"],
-            "{} declares HY-V4 attention without kv_lora_rank and q_lora_rank; Ster implements its latent attention, whose indexer reads the latent query",
+            "{} declares HY-V4 attention without kv_lora_rank and q_lora_rank; {NAME} implements its latent attention, whose indexer reads the latent query",
             path.display()
         );
     }
@@ -101,7 +103,7 @@ pub(in crate::runtime::load::family) fn hy_v4(
                 Unimplemented,
                 in raw,
                 ["gating_type"],
-                "{} declares gating_type {other:?}; Ster implements HY-V4's elementwise output gate",
+                "{} declares gating_type {other:?}; {NAME} implements HY-V4's elementwise output gate",
                 path.display()
             ),
         }

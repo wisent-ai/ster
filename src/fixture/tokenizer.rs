@@ -4,8 +4,8 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
-use tokenizers::Tokenizer;
+use wisent_errors::Fallible as Result;
+use tokenizery::Tokenizer;
 
 use crate::failures::{
     fixture::{declaration as causes, read_refusal},
@@ -37,7 +37,7 @@ pub(super) fn resolve(
             let Some(highest) = vocab.values().max().copied() else {
                 return Err(refuse(&causes::TOKENIZER_EMPTY, &[("path", &shown)]));
             };
-            // An id past `usize` is past any vocab_size too.
+            // fallback: an id past `usize` is past any vocab_size too, so it counts as outside.
             let outside = |id: u32| usize::try_from(id).map_or(true, |id| id >= size);
             if let Some((token, id)) = vocab.iter().find(|(_, id)| outside(**id)) {
                 return Err(refuse(

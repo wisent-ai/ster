@@ -4,15 +4,15 @@
 //! with Ster's support (`support/report|status`), the same documents `ster
 //! star`, `ster telemetry` and `ster support` print.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use super::{Validate, require};
 
 /// `star/*`, `telemetry/status`, `telemetry/show`, `telemetry/flush` and
 /// `support/status`: no fields.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(deny_unknown_fields)]
 pub(in crate::request) struct NoFieldsRequest {}
 
 impl Validate for NoFieldsRequest {
@@ -23,10 +23,9 @@ impl Validate for NoFieldsRequest {
 
 /// `telemetry/set`: the level to report at, as `ster telemetry on --level`
 /// and `ster telemetry off` set it.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct TelemetrySetRequest {
-    #[serde(default)]
     pub(in crate::request) level: String,
 }
 
@@ -37,30 +36,22 @@ impl Validate for TelemetrySetRequest {
             "telemetry/set",
             "level",
             "the level to report at: off, errors or usage",
-            "--level of `ster telemetry on`, or `ster telemetry off`",
+            concat!("--level of `", ster::own_program!(), " telemetry on`, or `", ster::own_program!(), " telemetry off`"),
         )
     }
 }
 
-/// `support/report`: what `ster support report` files. `with_failure`
-/// defaults to true, as the command line attaches the last failure unless
-/// `--without-failure`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `support/report`: what `ster support report` files. The last failure
+/// goes with the report unless `without_failure` is true, as the command
+/// line attaches it unless `--without-failure`.
+#[derive(Debug, FromData)]
+#[data(deny_unknown_fields)]
 pub(in crate::request) struct SupportReportRequest {
-    #[serde(default)]
     pub(in crate::request) description: String,
-    #[serde(default)]
     pub(in crate::request) subject: Option<String>,
-    #[serde(default)]
     pub(in crate::request) email: Option<String>,
-    #[serde(default = "attach_failure")]
-    pub(in crate::request) with_failure: bool,
-}
-
-/// The command line's default: the last failure goes with the report.
-fn attach_failure() -> bool {
-    true
+    #[data(default)]
+    pub(in crate::request) without_failure: bool,
 }
 
 impl Validate for SupportReportRequest {
@@ -70,7 +61,7 @@ impl Validate for SupportReportRequest {
             "support/report",
             "description",
             "what you were doing and what happened",
-            "--description of `ster support report`",
+            concat!("--description of `", ster::own_program!(), " support report`"),
         )
     }
 }

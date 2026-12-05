@@ -4,15 +4,16 @@
 //! decoder. Layer numbers, steering vectors and captures address the decoder
 //! stack of either, so a direction's layer means the same thing in both.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{
+    model::memory::MEMORY_CAUSAL_ONLY,
     model::t5::{CONTEXT_UNSTATED, PASS_CAUSAL_ONLY},
     refuse,
 };
 use crate::lora::Adapters;
 
-use super::{SteeringLlama, t5};
+use super::{Memory, SteeringLlama, t5};
 
 #[derive(Debug)]
 pub(crate) enum Network {
@@ -72,6 +73,21 @@ impl Network {
         match self {
             Self::Causal(model) => Ok(model),
             Self::EncoderDecoder(_) => Err(refuse(&PASS_CAUSAL_ONLY, &[("command", command)])),
+        }
+    }
+
+    /// Sets what every later pass of the causal decoder keeps for its
+    /// backward pass and how it attends (`model` names it in a refusal).
+    /// A T5 checkpoint runs its own blocks, so any setting other than the
+    /// default is refused there (`memory-causal-only`).
+    pub fn set_memory(&mut self, memory: Memory, model: &str) -> Result<()> {
+        match self {
+            Self::Causal(decoder) => decoder.set_memory(memory, model),
+            Self::EncoderDecoder(_) if memory == Memory::default() => Ok(()),
+            Self::EncoderDecoder(_) => Err(refuse(
+                &MEMORY_CAUSAL_ONLY,
+                &[("settings", &memory.flags())],
+            )),
         }
     }
 }

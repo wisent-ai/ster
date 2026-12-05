@@ -9,8 +9,8 @@
 //! scale times the one-row projection. Both are folded into one vector at
 //! load. The mix is per position, so a decode step mixes only its own.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::VarBuilder;
+use tensory::{D, DType, Tensor};
+use neurony::VarBuilder;
 
 /// One mix's folded score weights, `[hidden]` in F32.
 #[derive(Debug, Clone)]
@@ -28,7 +28,7 @@ impl DepthMix {
         norm: &str,
         projection: &str,
         eps: f64,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let scale = builder
             .pp(norm)
             .get(hidden, "weight")?
@@ -46,7 +46,7 @@ impl DepthMix {
 
     /// The softmax mix of `blocks` and `partial`, each `[batch, sequence,
     /// hidden]`, at `partial`'s dtype.
-    pub(super) fn mix(&self, blocks: &[Tensor], partial: &Tensor) -> candle_core::Result<Tensor> {
+    pub(super) fn mix(&self, blocks: &[Tensor], partial: &Tensor) -> tensory::Result<Tensor> {
         let dtype = partial.dtype();
         let mut stored: Vec<&Tensor> = blocks.iter().collect();
         stored.push(partial);
@@ -55,7 +55,7 @@ impl DepthMix {
         let normed = values.broadcast_div(&(variance + self.eps)?.sqrt()?)?;
         let scores = normed.broadcast_mul(&self.weight)?.sum(D::Minus1)?;
         // softmax over the stored sums, composed so it has a backward pass.
-        let probabilities = candle_nn::ops::softmax(&scores, D::Minus1)?.unsqueeze(D::Minus1)?;
+        let probabilities = neurony::ops::softmax(&scores, D::Minus1)?.unsqueeze(D::Minus1)?;
         values
             .broadcast_mul(&probabilities)?
             .sum(2)?

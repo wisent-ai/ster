@@ -1,9 +1,9 @@
 //! The loss of one supervised example: next-token cross-entropy over the
-//! completion only.
+//! completion only, or over a conversation's target tokens.
 
-use anyhow::Result;
-use candle_core::{DType, IndexOp, Tensor};
-use candle_nn::loss;
+use wisent_errors::Fallible as Result;
+use tensory::{DType, IndexOp, Tensor};
+use neurony::loss;
 
 use crate::runtime::Runtime;
 
@@ -14,10 +14,15 @@ use crate::runtime::Runtime;
 /// completion needs a prompt token before it, and a token to predict: the
 /// trainer refuses an example that encodes without either before its first
 /// step, so both hold here.
+///
+/// A conversation states which tokens are targets, `targets[t]` for token
+/// `t` (its assistant turns, and their reasoning unless the run masks it);
+/// the loss is the mean over those, read from the positions before them.
 pub(super) fn completion_loss(
     logits: &Tensor,
     ids: &[u32],
     boundary: usize,
+    targets: Option<&[bool]>,
     runtime: &Runtime,
 ) -> Result<Tensor> {
     let reaches = boundary > 0 && boundary < ids.len();
@@ -43,6 +48,16 @@ pub(super) fn completion_loss(
         .i((.., start..start + completion.len(), ..))?
         .reshape((completion.len(), vocab))?
         .to_dtype(DType::F32)?;
-    let targets = Tensor::new(completion, runtime.device())?;
-    Ok(loss::cross_entropy(&window, &targets)?)
+    let Some(targets) = targets else {
+        let wanted = Tensor::new(completion, runtime.device())?;
+        return Ok(loss::cross_entropy(&window, &wanted)?);
+    };
+    // Row `r` of the window predicts token `boundary + r`.
+    let (rows, wanted): (Vec<u32>, Vec<u32>) = (boundary..ids.len())
+        .filter(|&token| targets[token])
+        .map(|token| ((token - boundary) as u32, ids[token]))
+        .unzip();
+    let rows = Tensor::new(rows.as_slice(), runtime.device())?;
+    let wanted = Tensor::new(wanted.as_slice(), runtime.device())?;
+    Ok(loss::cross_entropy(&window.index_select(&rows, 0)?, &wanted)?)
 }

@@ -81,6 +81,7 @@ mod inkling;
 pub(crate) mod input;
 pub(crate) mod keys;
 mod layer;
+mod memory;
 #[path = "modes/misfit.rs"]
 mod misfit;
 #[path = "modes/mode.rs"]
@@ -88,17 +89,22 @@ mod mode;
 mod names;
 mod network;
 mod plan;
+pub(crate) mod quantized_weights;
 mod specs;
 pub(crate) mod t5;
+pub(crate) mod vision;
 
 pub use architecture::{Architecture, Placement};
-pub use cache::Cache;
+pub use cache::{Cache, HeadCapture};
 pub use decoder::SteeringLlama;
+pub use memory::{Memory, Tiles};
 pub use mode::{Mode, Pass, Readout, Route};
 pub use names::{Names, StoredNames};
 pub(crate) use network::Network;
-pub use plan::{ForwardOutput, SteeringPlan};
+pub use plan::{ClampSession, ClampTrace, Edit, ForwardOutput, Scope, SteeringPlan};
 pub use specs::*;
+pub use vision::Images;
+pub(crate) use vision::Vision;
 
 pub(crate) use attention::attend::ALIBI_SPAN;
 pub(crate) use deepseek4::names::NativeNames;

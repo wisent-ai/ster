@@ -13,9 +13,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use candle_core::{DType, Device, Tensor};
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use tensory::{DType, Device, Tensor};
+use dane::ToData;
 
 use crate::{
     artifact::SteeringArtifact,
@@ -32,7 +32,7 @@ use crate::{
 use super::fit::Fit;
 use super::merge::{read_tensors, write_checkpoint};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct AblationReport {
     pub model: String,
     pub model_revision: Option<String>,
@@ -148,7 +148,7 @@ pub fn ablate(
                 ));
             }
             let updated = remove_direction(&rows, &unit, strength);
-            // A projection of the residual stream has as many rows as the
+            // fallback: never taken: a projection of the residual stream has as many rows as the
             // stream is wide, checked above, and the stream is never empty.
             let inputs = updated.first().map(Vec::len).unwrap_or_default();
             let flat: Vec<f32> = updated.into_iter().flatten().collect();
