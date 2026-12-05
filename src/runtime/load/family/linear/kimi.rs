@@ -1,12 +1,13 @@
 //! Kimi-Linear.
 
-use serde_json::{Map, Value};
-use {crate::failures::model::Stated, anyhow::Result};
+use dane::{Map, Value};
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, DeltaRuleForm, DeltaRuleSpec, ExpertGroups, ExpertLayout, GateFunction,
     LatentExperts, Positions, Scoring, SharedExpert, SharedForm,
 };
+use crate::names::NAME;
 use crate::runtime::load::family::At;
 use crate::runtime::load::family::experts::experts;
 use crate::runtime::load::family::read::layers::fits;
@@ -41,7 +42,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Incomplete,
                     in raw,
                     ["kv_lora_rank"],
-                    "{} declares no kv_lora_rank; Ster implements Kimi-Linear's attention layers as latent attention",
+                    "{} declares no kv_lora_rank; {NAME} implements Kimi-Linear's attention layers as latent attention",
                     path.display()
                 );
             }
@@ -122,7 +123,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["moe_router_activation_func"],
-                    "{} declares moe_router_activation_func {other:?}; Ster implements softmax and sigmoid expert scores",
+                    "{} declares moe_router_activation_func {other:?}; {NAME} implements softmax and sigmoid expert scores",
                     path.display()
                 ),
             };
@@ -189,7 +190,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

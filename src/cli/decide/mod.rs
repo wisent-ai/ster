@@ -7,16 +7,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use ster::{
     ChatChoice, DecideOptions, Precision,
-    decide::{self, Calibration, ExampleSet, RAW_TEMPERATURE, Request},
+    decide::{self, Calibration, ExampleSet, RAW_TEMPERATURE, Request, Steering},
 };
 
-use super::ModelArgs;
+use super::{ModelArgs, vectors::SteeringArgs};
 
 /// The flags every decision run shares with a calibration run.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct ReadArgs {
     #[command(flatten)]
     model: ModelArgs,
@@ -27,7 +27,7 @@ pub(super) struct ReadArgs {
     #[arg(long, default_value = "auto", value_parser = ChatChoice::parse)]
     chat_template: ChatChoice,
     /// Dtype the base weights are mapped at: f32, f16, or bf16. bf16 needs
-    /// --device metal.
+    /// --device metal or cuda.
     #[arg(long, default_value = "f32", value_parser = Precision::parse)]
     precision: Precision,
     /// Option orders each question is shown in. 0 shows every option under
@@ -35,15 +35,12 @@ pub(super) struct ReadArgs {
     /// single pass with no correction.
     #[arg(long, default_value_t)]
     permutations: usize,
-    /// A LoRA adapter trained for this exact model, such as one written by
-    /// `ster tune decide`. Ster refuses a mismatch rather than reading the
-    /// wrong model.
-    #[arg(long)]
+    #[arg(long, help = concat!("A LoRA adapter trained for this exact model, such as one written by `", ster::own_program!(), " tune decide`. ", ster::own_name!(), " refuses a mismatch rather than reading the wrong model"))]
     adapter: Option<PathBuf>,
 }
 
 /// `ster decide`
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct DecideArgs {
     #[command(flatten)]
     read: ReadArgs,
@@ -51,8 +48,7 @@ pub(super) struct DecideArgs {
     /// from standard input.
     #[arg(long)]
     request: PathBuf,
-    /// A calibration written by `ster calibrate` for this exact model.
-    #[arg(long)]
+    #[arg(long, help = concat!("A calibration written by `", ster::own_program!(), " calibrate` for this exact model"))]
     calibration: Option<PathBuf>,
     /// Also write the response document here.
     #[arg(long)]
@@ -62,10 +58,14 @@ pub(super) struct DecideArgs {
     /// content or the letter decided it.
     #[arg(long)]
     explain: bool,
+    /// Read every question with these steering artifacts added to the
+    /// residual stream, as `ster generate --vector --strength` adds them.
+    #[command(flatten)]
+    steering: SteeringArgs,
 }
 
 /// `ster calibrate`
-#[derive(Debug, clap::Args)]
+#[derive(Debug, argumenty::Arguments)]
 pub(super) struct CalibrateArgs {
     #[command(flatten)]
     read: ReadArgs,
@@ -76,9 +76,7 @@ pub(super) struct CalibrateArgs {
     /// Where the calibration artifact is written.
     #[arg(long)]
     output: PathBuf,
-    /// Equal-width confidence bins the expected calibration error is
-    /// measured over; Ster assumes none, and the artifact records it.
-    #[arg(long)]
+    #[arg(long, help = concat!("Equal-width confidence bins the expected calibration error is measured over; ", ster::own_name!(), " assumes none, and the artifact records it"))]
     ece_bins: usize,
 }
 
@@ -89,15 +87,18 @@ pub(super) fn decide(args: DecideArgs) -> Result<()> {
         calibration,
         output,
         explain,
+        steering,
     } = args;
-    // Both documents are read before a single weight is mapped, so a bad
-    // request or a calibration for another model is refused in milliseconds
-    // rather than after a full checkpoint load.
+    // Every document is read before a single weight is mapped, so a bad
+    // request, a calibration for another model or a file that is no
+    // steering artifact is refused in milliseconds rather than after a full
+    // checkpoint load.
     let request = load_request(&request)?;
     let calibration = calibration
         .as_deref()
         .map(|path| Calibration::load(path).map(|document| (path, document)))
         .transpose()?;
+    let inputs = steering.read()?;
     let (mut runtime, mut options) = read.load()?;
     if let Some((path, document)) = &calibration {
         document.check_model(path, &runtime.model_id)?;
@@ -105,6 +106,13 @@ pub(super) fn decide(args: DecideArgs) -> Result<()> {
     }
     options.explain = explain;
     runtime.set_chat_template(read.chat_template)?;
+    steering.warn_on_provenance(&runtime);
+    let steered = Steering::new(
+        &runtime,
+        &inputs.paths(),
+        &inputs.ablated_paths(),
+        &inputs.steering(ster::model::Scope::All),
+    )?;
     let response = decide::decide(
         &runtime,
         &request,
@@ -113,11 +121,13 @@ pub(super) fn decide(args: DecideArgs) -> Result<()> {
             .as_ref()
             .map(|(path, _)| path.to_string_lossy())
             .as_deref(),
+        steered.as_ref(),
     )?;
     // The answer is printed first, so a --output the disk refuses does not
     // lose a decision the model already made.
     super::answer(&response)?;
     if let Some(output) = output {
+        // lifetime: --output, the operator's copy of the decision, kept until the operator removes it.
         fs::write(&output, ster::json::pretty(&response)).map_err(|error| {
             let left = "the answer is printed on standard output above; the file may be emptied or cut short";
             ster::failures::file::write::refusal("writing", "the decision", &output, left, &error)

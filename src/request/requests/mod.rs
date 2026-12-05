@@ -5,14 +5,10 @@
 //! their owning operation. Tuning decodes the actual typed CLI arguments in
 //! `request::tuning` instead of maintaining another schema.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use ster::{DeviceChoice, Precision, Runtime};
-
-use defaults::default_device;
-
-mod defaults;
 
 mod account;
 mod decide;
@@ -32,7 +28,8 @@ pub(super) use pairs::{
 };
 pub(super) use vectors::{
     AblateRequest, CompareRequest, CurveRequest, EvaluateRequest, ExtractRequest, GenerateRequest,
-    InspectRequest, OptimizeRequest, ParityRequest, ProjectRequest, ScoreRequest, TrainRequest,
+    InspectRequest, ItiRequest, OptimizeRequest, ParityRequest, ProjectRequest, SaeFeatureRequest,
+    SaeRankRequest, ScoreRequest, TrainRequest, strength_options,
 };
 
 /// Field-level validation before a job starts streaming: the declared
@@ -47,14 +44,12 @@ pub(super) use ster::failures::request::require;
 /// What the `model` field of a request holds.
 pub(super) const MODEL: &str = "a model (a Hugging Face Hub id or a checkpoint directory)";
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase")]
 pub(in crate::request) struct ModelRequest {
-    #[serde(default)]
     pub(in crate::request) model: String,
-    #[serde(default)]
     pub(in crate::request) revision: Option<String>,
-    #[serde(default = "default_device")]
+    /// cpu, metal, cuda or cuda:N, as `--device` takes it; required.
     pub(in crate::request) device: DeviceChoice,
 }
 

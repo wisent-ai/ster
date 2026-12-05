@@ -7,9 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
+use dane::Value;
 
 use crate::failures::{file, fixture::output as causes, refuse};
 use crate::{DeviceChoice, Runtime};
@@ -19,20 +19,20 @@ mod tokenizer;
 mod verify;
 mod weights;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ActivationReport {
     pub layer: usize,
     pub width: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct FixtureReport {
     pub path: PathBuf,
     pub configuration: Value,
     pub declaration: Value,
     pub tensor_count: usize,
     pub verification: Vec<ActivationReport>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub tokenizer_verification: Option<crate::tokenizer::VerificationReport>,
 }
 
@@ -46,6 +46,7 @@ pub struct FixtureReport {
 /// failed cleanup is reported alongside the original operation's cause.
 pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
     let shown = output.display().to_string();
+    // fallback: a bare relative name has no parent; its directory is the working one, written as the empty path.
     let parent = output.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let parent_shown = parent.display().to_string();
     let Some(output_text) = output.to_str() else {
@@ -79,6 +80,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
     let configuration = crate::json::value(&input.dimensions);
     let declaration = crate::json::value(&input.spec);
     let uncreated = |what: &str, path: &Path, error: std::io::Error| {
+        // fallback: a bare relative name has no parent; its directory is the working one, written as the empty path.
         let above = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
         let cause = if error.kind() == ErrorKind::PermissionDenied {
             &causes::OUTPUT_DENIED
@@ -98,17 +100,20 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
         )
     };
     if !parent.as_os_str().is_empty() {
+        // lifetime: the output's parents are the caller's, kept after the run.
         fs::create_dir_all(&parent).map_err(|error| uncreated("output parent", &parent, error))?;
     }
+    // lifetime: the output directory is this invocation's, removed below when the run fails, and the caller's once it succeeds.
     fs::create_dir(output).map_err(|error| uncreated("output directory", output, error))?;
     let mut owned_files = Vec::new();
     let result = (|| -> Result<FixtureReport> {
         let write = |what: &str, path: &Path, bytes: &[u8]| {
+            // lifetime: each file is listed in owned_files and removed when the run fails; once it succeeds the checkpoint is the caller's.
             fs::write(path, bytes).map_err(|error| unwritten(what, path, bytes.len(), &error))
         };
         // Native checkpoint filenames, retained as external wire identities:
         // https://huggingface.co/docs/transformers/main_classes/model#transformers.PreTrainedModel.save_pretrained
-        let config = output.join("config.json");
+        let config = output.join("config.json"); // decision-file: the checkpoint's native config name, which every loader reads.
         owned_files.push(config.clone());
         write("config", &config, &input.config_bytes)?;
         let tokenizer = output.join("tokenizer.json");
@@ -120,7 +125,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
             .values()
             .map(|tensor| tensor.elem_count() * tensor.dtype().size_in_bytes())
             .sum();
-        candle_core::safetensors::save(&tensors, &checkpoint).map_err(|error| {
+        tensory::safetensors::save(&tensors, &checkpoint).map_err(|error| {
             // The system's own answer when the write itself failed, so its
             // kind (a full disk, a refused directory) reaches the refusal.
             match crate::failures::file::tensors::io(&error) {
@@ -187,7 +192,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
 }
 
 /// The refusal of writing `bytes` bytes of the fixture's `what` to `path`.
-fn unwritten(what: &str, path: &Path, bytes: usize, error: &std::io::Error) -> anyhow::Error {
+fn unwritten(what: &str, path: &Path, bytes: usize, error: &std::io::Error) -> wisent_errors::Fault {
     refuse(
         &causes::FILE_UNWRITTEN,
         &[

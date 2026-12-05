@@ -1,6 +1,6 @@
 #!/bin/sh
-# Real test of `ster pairs merge` and `ster request pairs/merge`
-# (`ster.pairs.merge`), through the built binary, on pair sets this run writes
+# Real test of `<program> pairs merge` and `<program> request pairs/merge`
+# (`<program>.pairs.merge`), through the built binary, on pair sets this run writes
 # under its own directory.
 #
 # It merges two sets and reads the merged file back: every pair of each, in
@@ -10,10 +10,11 @@
 # named do not exist), and a set that is missing. The request answers the
 # same refusal with its declared cause in json.cause.
 #
-# Usage: tests/pairs/merge.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/pairs/merge.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/pairs-merge/$RUN"
@@ -21,9 +22,10 @@ mkdir -p "$ROOT/home"
 ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 MERGED="$ROOT/merged.json"
-export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
+. tests/support/isolated.sh
+export XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
 
 fail() {
   echo "FAIL: $*" | tee -a "$REPORT" >&2
@@ -33,28 +35,27 @@ run() {
   expected=$1
   shift
   set +e
-  out=$("$BIN" "$@" 2>"$ROOT/stderr" </dev/null)
+  out=$(isolated "$BIN" "$@" 2>"$ROOT/stderr" </dev/null)
   status=$?
   set -e
-  err=$(cat "$ROOT/stderr")
-  printf '$ ster %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster $* exited $status, expected $expected: $err"
+  err=$(unwaited <"$ROOT/stderr")
+  printf '$ '"${OWN_ID}"' %s\nexit: %s\nstdout: %s\nstderr: %s\n\n' "$*" "$status" "$out" "$err" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} $* exited $status, expected $expected: $err"
 }
 request() {
   expected=$1
   set +e
-  out=$(printf '%s' "$3" | "$BIN" request "$2" 2>"$ROOT/stderr")
+  out=$(printf '%s' "$3" | isolated "$BIN" request "$2" 2>"$ROOT/stderr")
   status=$?
   set -e
-  printf '$ ster request %s <<< %s\nexit: %s\nstdout: %s\n\n' "$2" "$3" "$status" "$out" >>"$REPORT"
-  [ "$status" -eq "$expected" ] || fail "ster request $2 exited $status, expected $expected: $out"
+  printf '$ '"${OWN_ID}"' request %s <<< %s\nexit: %s\nstdout: %s\n\n' "$2" "$3" "$status" "$out" >>"$REPORT"
+  [ "$status" -eq "$expected" ] || fail "${OWN_ID} request $2 exited $status, expected $expected: $out"
   result=$(printf '%s\n' "$out" | jq -c 'select(.type == "result")')
 }
+# said PART...: standard error, its wait lines left out, is the PARTs with one hole
+# between each two (`holed`, tests/support/isolated.sh); one PART is it whole.
 said() {
-  case "$err" in
-    *"$1"*) ;;
-    *) fail "expected '$1' in the refusal, got: $err" ;;
-  esac
+  holed "$err" "$@" || fail "expected the refusal '$*', got: $err"
 }
 check() {
   [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"
@@ -98,7 +99,9 @@ a_blank_trait_is_refused_before_any_set_is_read() {
 
 a_missing_set_is_refused_and_nothing_written() {
   run 1 pairs merge --pairs "$ROOT/calm.json" --pairs "$ROOT/absent.json" --trait goodness --output "$MERGED"
-  said "Error: reading pair set $ROOT/absent.json: no file is there: "
+  # The hole is the system's words for the missing file.
+  said "Error: reading pair set $ROOT/absent.json: no file is there: nothing at $ROOT/absent.json is the pair set named; observed: path: $ROOT/absent.json (absent); its directory $ROOT; the system answered: " \
+    "; fix: name an existing pair-set file (\`ls -ln $ROOT\` shows what that directory holds), or write one with \`$OWN_PROGRAM pairs add --pairs $ROOT/absent.json --positive <text> --negative <text>\`"
   nothing_merged
   passed a_missing_set_is_refused_and_nothing_written
 }

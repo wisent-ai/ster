@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::failures::{refuse, workspace::import};
 
@@ -30,6 +30,7 @@ pub(super) fn validate_name(name: &str) -> Result<()> {
 /// holds none, or is not UTF-8, gives no id, and the refusal names the file
 /// and the flag that supplies one.
 pub(super) fn derived_name(source: &Path) -> Result<String> {
+    // fallback: a path ending in `..` or the root has no file name, shown as none in the refusal.
     let file = source.file_name().map_or_else(
         || "none".to_owned(),
         |file| file.to_string_lossy().into_owned(),

@@ -132,7 +132,7 @@ pub static TENSOR_SHAPE: Cause = Cause {
     usage: false,
     exit: None,
     failed: RECORD_STEP,
-    cause: "{path}'s \"{tensor}\" is {shape}; Ster compares [positions, hidden] states, or [1, positions, hidden] of one sequence",
+    cause: concat!("{path}'s \"{tensor}\" is {shape}; ", crate::own_name!(), " compares [positions, hidden] states, or [1, positions, hidden] of one sequence"),
     observed: "{path}: \"{tensor}\" of shape {shape}, {dtype}",
     remedy: "save the residual stream of one sequence after the final norm as [positions, hidden]",
     test: "tests/steering/vectors/parity.sh::a_tensor_of_another_shape_is_refused",
@@ -177,7 +177,7 @@ pub static POSITIONS_NONE: Cause = Cause {
 /// `ster parity`: how far a model's states lie from a reference's.
 pub static PARITY: Operation = Operation {
     id: "ster.parity",
-    entries: &["ster parity", "ster request parity"],
+    entries: &[concat!(crate::own_program!(), " parity"), concat!(crate::own_program!(), " request parity")],
     uses: &[&FILE, &LOAD],
     summary: "read every record's token ids and reference states, run the model over the same ids and measure how far its final states lie from the reference's",
     docs: DOCS,

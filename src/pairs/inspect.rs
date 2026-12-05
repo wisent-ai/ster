@@ -3,8 +3,8 @@
 //! moment a file is opened. Whether a side is a refusal needs a model's
 //! judgement, which synthesis asks for as it writes each pair.
 
-use anyhow::Result;
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
 
 use crate::{
     artifact::PairSet,
@@ -43,7 +43,7 @@ impl InspectOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct EntryReport {
     pub index: usize,
     pub positive: String,
@@ -56,7 +56,7 @@ pub struct EntryReport {
     pub length_ratio: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, ToData)]
 pub struct SetReport {
     pub trait_name: String,
     pub pair_count: usize,

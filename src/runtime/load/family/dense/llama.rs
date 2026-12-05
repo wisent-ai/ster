@@ -1,6 +1,8 @@
 //! Llama, Mistral, Mixtral, Phi, PhiMoE, StableLM, StarCoder2, Cohere and Nemotron.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Architecture, ExpertLayout, FeedForwardKind, Names, NormKind, QkvLayout, QueryKeyNorm, Scoring,
@@ -169,7 +171,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["qk_layernorm"],
-                    "{} declares qk_layernorm; Ster implements Phi without query and key norms",
+                    "{} declares qk_layernorm; {NAME} implements Phi without query and key norms",
                     path.display()
                 );
             }
@@ -186,7 +188,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

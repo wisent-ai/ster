@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use wisent_errors::{Cause, Operation};
 
 use super::{DOCS, FAILURE_EXIT, operations};
@@ -18,7 +18,7 @@ pub struct Declared {
     pub cause: &'static Cause,
     pub(super) sentence: String,
     pub(super) fix: String,
-    pub(super) underneath: Option<anyhow::Error>,
+    pub(super) underneath: Option<wisent_errors::Fault>,
 }
 
 impl fmt::Display for Declared {
@@ -36,7 +36,7 @@ impl Declared {
     }
 
     /// The error this refusal declares, when it declares one.
-    pub fn underneath(&self) -> Option<&anyhow::Error> {
+    pub fn underneath(&self) -> Option<&wisent_errors::Fault> {
         self.underneath.as_ref()
     }
 
@@ -61,6 +61,7 @@ impl Declared {
         json!({
             "functionality": functionality.map(|operation| operation.id),
             "id": self.cause.id,
+            // fallback: a cause no listed functionality declares points at the page on how Ster fails, as the doc comment says.
             "docs": functionality.map_or_else(
                 || DOCS.to_owned(),
                 |operation| format!("{}#{}", operation.docs, self.cause.anchor(operation)),
@@ -77,6 +78,7 @@ impl Declared {
     /// functionality that declares the cause, its code, and the sentence and
     /// fix with the actual names filled in.
     pub fn failure(&self) -> wisent_errors::Failure {
+        // fallback: a cause no listed functionality declares is reported at the program's own point.
         let point = self.functionality().map_or("ster", |operation| operation.id);
         wisent_errors::Failure::or_fallback(point, self.cause.code, "ster")
             .detail(self.sentence.as_str())

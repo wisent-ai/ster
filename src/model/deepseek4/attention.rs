@@ -9,8 +9,8 @@
 //! before `o_a_proj` projects each of `o_groups` groups of heads apart and
 //! `o_b_proj` mixes them.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::{Linear, Module};
+use tensory::{D, DType, Tensor};
+use neurony::{Linear, Module};
 
 use super::super::{
     Cache, Mode, Pass,
@@ -30,7 +30,7 @@ pub(super) fn rotate_trailing(
     cos: &Tensor,
     sin: &Tensor,
     pass: Pass,
-) -> candle_core::Result<Tensor> {
+) -> tensory::Result<Tensor> {
     let head_dim = input.dim(3)?;
     let rotary = 2 * cos.dim(1)?;
     let dtype = input.dtype();
@@ -90,7 +90,7 @@ impl CompressedAttention {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = normed.dims3()?;
         let dtype = normed.dtype();
         let device = normed.device();
@@ -125,7 +125,7 @@ impl CompressedAttention {
         let scale = 1.0 / (self.head_dim as f64).sqrt();
         let query = query.to_dtype(DType::F32)?;
         let key = key.to_dtype(DType::F32)?;
-        let negative = |shape: &candle_core::Shape| {
+        let negative = |shape: &tensory::Shape| {
             Tensor::new(f32::NEG_INFINITY, device)?.broadcast_as(shape.clone())
         };
         let scores = (query.broadcast_matmul(&key.transpose(2, 3)?.contiguous()?)? * scale)?;
@@ -204,8 +204,8 @@ impl CompressedAttention {
         );
         let logits = Tensor::cat(&logits, 3)?;
         let probabilities = match mode.pass {
-            Pass::Inference => candle_nn::ops::softmax_last_dim(&logits.contiguous()?)?,
-            Pass::Differentiable => candle_nn::ops::softmax(&logits, D::Minus1)?,
+            Pass::Inference => neurony::ops::softmax_last_dim(&logits.contiguous()?)?,
+            Pass::Differentiable => neurony::ops::softmax(&logits, D::Minus1)?,
         };
         let mut output = probabilities.narrow(3, 0, total)?.broadcast_matmul(&key)?;
         if let Some((entries, _)) = &compressed {

@@ -14,8 +14,8 @@
 //! and the attention is the dense one; the index keys are still cached for
 //! later calls.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{D, DType, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use crate::model::layer::norm::{Norm, NormSpec};
 use crate::model::{BlockIndexSpec, Cache, Mode};
@@ -37,7 +37,7 @@ impl BlockIndexer {
         hidden: usize,
         norm: NormSpec,
         spec: BlockIndexSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         Ok(Self {
             query: linear_no_bias(
                 hidden,
@@ -65,7 +65,7 @@ impl BlockIndexer {
         layer: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<Option<Tensor>> {
+    ) -> tensory::Result<Option<Tensor>> {
         let (batch, sequence, _) = hidden.dims3()?;
         let BlockIndexSpec {
             heads: groups,
@@ -89,7 +89,7 @@ impl BlockIndexer {
         let branch = |projection: &Linear,
                       norm: &Norm,
                       branch_heads: usize|
-         -> candle_core::Result<Tensor> {
+         -> tensory::Result<Tensor> {
             let projected =
                 projection
                     .forward(hidden)?

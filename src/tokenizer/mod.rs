@@ -11,9 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use serde::Serialize;
-use tokenizers::{Model, Tokenizer, models::wordlevel::WordLevel};
+use wisent_errors::Fallible as Result;
+use dane::ToData;
+use tokenizery::{Model, Tokenizer, models::wordlevel::WordLevel};
 use wisent_errors::Cause;
 
 use crate::failures::{amend, file, refuse, tokenizer as causes};
@@ -22,7 +22,7 @@ use verify::inspect_native;
 /// What the declaration is, for the `ster.file` refusals that name it.
 const ROLE: &str = "the tokenizer declaration";
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct VerificationReport {
     pub text: String,
     pub token_ids: Vec<u32>,
@@ -30,7 +30,7 @@ pub struct VerificationReport {
     pub decoded: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct TokenizerReport {
     pub path: PathBuf,
     pub vocabulary_size: usize,
@@ -62,7 +62,7 @@ pub fn compile(declaration: &Path) -> Result<Compilation> {
 fn prepare(declaration: &Path) -> Result<(String, Verification)> {
     let bytes = fs::read(declaration)
         .map_err(|error| file::read::refusal_or(&causes::MISSING, ROLE, declaration, &error))?;
-    let input: Declaration = serde_json::from_slice(&bytes)
+    let input: Declaration = dane::from_slice(&bytes)
         .map_err(|error| file::json::refusal(ROLE, causes::FORM, declaration, &error))?;
     let path = declaration.display().to_string();
     let count = input.model_tokens.len().to_string();
@@ -188,8 +188,9 @@ pub fn create(declaration: &Path, output: &Path) -> Result<TokenizerReport> {
         return Err(refuse(&causes::OUTPUT_NOT_UTF8, &[("path", &shown)]));
     }
     let (document, verification) = prepare(declaration)?;
-    let role = "the tokenizer ster model tokenizer create writes";
+    let role = concat!("the tokenizer ", crate::own_program!(), " model tokenizer create writes");
     if let Some(parent) = output.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        // lifetime: the output's parents are the caller's, kept after the run.
         fs::create_dir_all(parent).map_err(|error| {
             file::write::refusal("creating the directory of", role, output, "nothing was written", &error)
         })?;
@@ -198,6 +199,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<TokenizerReport> {
     // native exclusive open refuses an existing file, directory or symlink.
     let mut created = OpenOptions::new()
         .write(true)
+        // lifetime: the output is this run's until it is verified, removed below when the run fails, and the caller's once it succeeds.
         .create_new(true)
         .open(output)
         .map_err(|error| {
@@ -223,6 +225,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<TokenizerReport> {
                 .iter()
                 .zip(document.as_bytes())
                 .position(|(read, written)| read != written)
+                // fallback: two documents agreeing on every byte they share differ first where the shorter one ends.
                 .unwrap_or_else(|| observed.len().min(document.len()));
             return Err(refuse(
                 &causes::READBACK_DIFFERS,

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::artifact::SteeringArtifact;
 use crate::failures::{refuse, workflow::compare as causes};
@@ -24,6 +24,7 @@ pub(super) fn compared_layers(
         .map(|(first, rest)| {
             rest.iter().fold(first.clone(), |common, layers| common.intersection(layers).copied().collect())
         })
+        // fallback: no artifact carries no layer, so none is shared.
         .unwrap_or_default();
     let shown = |layers: &BTreeSet<usize>| {
         let listed: Vec<String> = layers.iter().map(usize::to_string).collect();

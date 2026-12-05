@@ -1,7 +1,7 @@
 //! What mixes information across positions in a block: attention, a scan,
 //! a convolution, a linear attention, or two of them side by side.
 
-use candle_core::Tensor;
+use tensory::Tensor;
 
 use super::super::{
     Cache, Mode, ParallelScan,
@@ -73,7 +73,7 @@ impl ParallelMixers {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let ParallelScan {
             attention_in,
             attention_out,

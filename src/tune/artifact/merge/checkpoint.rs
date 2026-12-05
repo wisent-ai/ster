@@ -7,8 +7,8 @@ use std::{
     path::Path,
 };
 
-use anyhow::Result;
-use candle_core::{Device, Tensor};
+use wisent_errors::Fallible as Result;
+use tensory::{Device, Tensor};
 
 use crate::failures::{file, refuse, tune::rewrite::TENSOR_TWICE};
 use crate::{runtime::Checkpoint, workflow};
@@ -27,7 +27,7 @@ pub(crate) fn read_tensors(
     let mut tensors: BTreeMap<String, Tensor> = BTreeMap::new();
     for shard in &source.weights {
         let path = shard.display().to_string();
-        let loaded = candle_core::safetensors::load(shard, device).map_err(|error| {
+        let loaded = tensory::safetensors::load(shard, device).map_err(|error| {
             file::tensors::read_refusal(&format!("a weight file of {model}"), shard, &error)
         })?;
         for (name, tensor) in loaded {
@@ -61,7 +61,7 @@ fn left(output: &Path) -> String {
 }
 
 /// The refusal of creating `output` or writing `path` under it.
-pub(crate) fn unwritable(output: &Path, path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub(crate) fn unwritable(output: &Path, path: &Path, error: &std::io::Error) -> wisent_errors::Fault {
     if path == output {
         file::write::refusal("creating", "the output directory", path, &left(output), error)
     } else {
@@ -73,8 +73,8 @@ pub(crate) fn unwritable(output: &Path, path: &Path, error: &std::io::Error) -> 
 pub(crate) fn tensors_unwritable(
     output: &Path,
     path: &Path,
-    error: &candle_core::Error,
-) -> anyhow::Error {
+    error: &tensory::Error,
+) -> wisent_errors::Fault {
     file::tensors::write_refusal("the output weights", path, &left(output), error)
 }
 
@@ -83,6 +83,7 @@ pub(crate) fn tensors_unwritable(
 pub(crate) fn copy(output: &Path, from: &Path, to: &Path) -> Result<()> {
     let bytes = fs::read(from)
         .map_err(|error| file::read::refusal("the source checkpoint's file", from, &error))?;
+    // lifetime: a file of the output checkpoint the operator names, kept as theirs.
     fs::write(to, bytes).map_err(|error| unwritable(output, to, &error))
 }
 
@@ -93,6 +94,7 @@ pub(crate) fn write_checkpoint(
     output: &Path,
     tensors: &BTreeMap<String, Tensor>,
 ) -> Result<Written> {
+    // lifetime: the output checkpoint directory the operator names, kept as theirs.
     fs::create_dir_all(output).map_err(|error| unwritable(output, output, &error))?;
     let weights_file = source.layout.merged_weights();
     let weights_path = output.join(weights_file);
@@ -102,7 +104,7 @@ pub(crate) fn write_checkpoint(
         .collect();
     let parameters: usize = tensors.values().map(|tensor| tensor.elem_count()).sum();
     let total = tensors.len();
-    candle_core::safetensors::save(&flat, &weights_path)
+    tensory::safetensors::save(&flat, &weights_path)
         .map_err(|error| tensors_unwritable(output, &weights_path, &error))?;
 
     // Copied rather than regenerated. The tokenizer and the config are the
@@ -120,8 +122,14 @@ pub(crate) fn write_checkpoint(
     // same statement in the other direction.
     let mut files = vec![weights_file.to_owned()];
     let optional = [
-        (source.tokenizer_config.as_deref(), "tokenizer_config.json"),
+        (source.tokenizer_config.as_deref(), "tokenizer_config.json"), // decision-file: the source's own tokenizer config, copied unchanged under its native name.
         (source.chat_template.as_deref(), "chat_template.jinja"),
+        // A vision-language checkpoint states its image preprocessing beside
+        // its config, and loading it refuses a directory without it.
+        (
+            source.preprocessor.as_deref().filter(|path| path.is_file()),
+            crate::model::vision::preprocess::FILE,
+        ),
     ];
     // `Checkpoint::resolve`, the one place a `Checkpoint` is built, sets
     // `tokenizer` to `local.join(tokenizer_file(..)?)` or to the Hub's

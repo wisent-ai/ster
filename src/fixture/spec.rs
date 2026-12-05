@@ -6,9 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use rand_distr::Normal;
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use los::Normal;
+use dane::{FromData, ToData};
 
 use crate::failures::{
     fixture::{declaration as causes, json_refusal, read_refusal},
@@ -17,8 +17,8 @@ use crate::failures::{
 
 use super::tokenizer;
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(FromData, ToData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Spec {
     pub config: PathBuf,
     pub tokenizer: TokenizerInput,
@@ -26,41 +26,41 @@ pub(super) struct Spec {
     pub verification: Verification,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
+#[derive(FromData, ToData)]
+#[data(untagged)]
 pub(super) enum TokenizerInput {
     File(PathBuf),
     Declaration(TokenizerDeclaration),
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromData, ToData)]
+#[data(deny_unknown_fields)]
 pub(super) struct TokenizerDeclaration {
     pub(super) from: PathBuf,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(FromData, ToData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Initialization {
     pub seed: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub seed_why: Option<String>,
     pub embedding: Gaussian,
     pub projection: Gaussian,
     pub normalization: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub normalization_why: Option<String>,
     pub bias: Option<Gaussian>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(FromData, ToData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Gaussian {
     pub mean: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub mean_why: Option<String>,
     pub scale: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub scale_why: Option<String>,
 }
 
@@ -97,19 +97,19 @@ impl Gaussian {
     }
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(FromData, ToData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Verification {
     pub prompt: String,
     pub layers: Vec<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub layers_why: Option<String>,
 }
 
 // These are native Hugging Face Llama configuration identities, not a word
 // classifier: https://huggingface.co/docs/transformers/model_doc/llama#transformers.LlamaConfig
 // Require the declared values instead of manufacturing a fixture architecture.
-#[derive(Deserialize, Serialize)]
+#[derive(FromData, ToData)]
 pub(super) struct Dimensions {
     pub model_type: String,
     pub hidden_size: NonZeroUsize,
@@ -145,15 +145,15 @@ impl Resolved {
             .canonicalize()
             .map_err(|error| read_refusal("declaration", path, &error))?;
         let bytes = fs::read(&path).map_err(|error| read_refusal("declaration", &path, &error))?;
-        let spec: Spec = serde_json::from_slice(&bytes)
+        let spec: Spec = dane::from_slice(&bytes)
             .map_err(|error| json_refusal("declaration", &path, &error))?;
-        // A canonical path to a file always has a parent; the root itself is
+        // fallback: a canonical path to a file always has a parent; the root itself is
         // a directory, which reading it as a declaration refused above.
         let parent = path.parent().map_or_else(|| PathBuf::from("/"), Path::to_path_buf);
         let config_path = parent.join(&spec.config);
         let config_bytes =
             fs::read(&config_path).map_err(|error| read_refusal("config", &config_path, &error))?;
-        let dimensions: Dimensions = serde_json::from_slice(&config_bytes)
+        let dimensions: Dimensions = dane::from_slice(&config_bytes)
             .map_err(|error| json_refusal("config", &config_path, &error))?;
         check(&dimensions, &config_path, &spec, &path)?;
         let (tokenizer_bytes, tokenizer_verification) =

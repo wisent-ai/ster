@@ -11,7 +11,7 @@ status it exits with is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/request.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -72,7 +72,7 @@ Started through: `ster request`. Uses: none. Failure catalogue `ster.request`: 1
 - **What failed:** checking the {operation} request
 - **Cause:** {operation} requires {what}: the request's {field} field is absent or blank
 - **Observed state shown:** {field}: {value}
-- **Fix:** give the request's {field} field {what}, as the CLI's {flag} takes it
+- **Fix:** give the request's {field} field {what}, as the command line takes it in {flag}
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/request/refusals.sh::a_request_without_a_required_field_is_refused`
 
@@ -83,7 +83,7 @@ Started through: `ster request`. Uses: none. Failure catalogue `ster.request`: 1
 - **What failed:** checking the {operation} request
 - **Cause:** {operation} requires at least {least} {what}: the request's {field} list holds {count}
 - **Observed state shown:** {field}: {count} entries
-- **Fix:** give the request's {field} list at least {least} {what}, as the CLI's {flag} takes them
+- **Fix:** give the request's {field} list at least {least} {what}, as the command line takes them in {flag}
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/request/refusals.sh::a_list_shorter_than_its_operation_needs_is_refused`
 

@@ -1,9 +1,13 @@
 //! Native requests deserialize the actual CLI arguments, not a second schema.
 
+mod tiles;
+
+pub(crate) use tiles::TileArgs;
+
 use std::path::Path;
 
-use anyhow::Result;
-use ster::{ChatChoice, DeviceChoice, Precision, failures::request::require};
+use wisent_errors::Fallible as Result;
+use ster::{failures::request::require, workflow::parse_layers};
 
 use super::ModelArgs;
 
@@ -28,7 +32,8 @@ fn named(label: &str) -> (&str, &str, String) {
             flag.push(character);
         }
     }
-    (operation, field, flag)
+    let named = (operation, field, flag);
+    named
 }
 
 pub(super) fn required_text(value: &str, label: &str) -> Result<()> {
@@ -51,33 +56,11 @@ impl InputCheck for ModelArgs {
     }
 }
 
-// Categorical defaults are the existing declared CLI grammar. These choices
-// remain protocol identity, not removed classifiers. No experiment number
-// defaults here: omission must be reported by the actual argument schema.
-pub(super) fn default_device() -> DeviceChoice {
-    DeviceChoice::Cpu
-}
-pub(super) fn default_precision() -> Precision {
-    Precision::F32
-}
-pub(super) fn default_chat_template() -> ChatChoice {
-    ChatChoice::Auto
-}
-
-pub(super) const TARGETS: &str = "query,value";
-pub(super) const LAYERS: &str = "all";
-pub(super) const LOSS: &str = "dpo";
-pub(super) const REWARD: &str = "length";
-
-pub(super) fn default_targets() -> String {
-    TARGETS.to_owned()
-}
-pub(super) fn default_layers() -> String {
-    LAYERS.to_owned()
-}
-pub(super) fn default_loss() -> String {
-    LOSS.to_owned()
-}
-pub(super) fn default_reward() -> String {
-    REWARD.to_owned()
+/// The layers a `--layers` selection names on a model of `count` layers;
+/// none given selects every layer, as `all` does.
+pub(crate) fn layers(given: Option<&str>, count: usize) -> Result<Vec<usize>> {
+    match given {
+        Some(given) => parse_layers(given, count),
+        None => parse_layers("all", count),
+    }
 }

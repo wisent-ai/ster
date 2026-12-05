@@ -2,8 +2,8 @@
 //! convolution layers; it runs the causal depthwise convolution the
 //! state-space mixers share.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, Module, VarBuilder};
+use tensory::{DType, Tensor};
+use neurony::{Linear, Module, VarBuilder};
 
 use super::state_space::causal_convolution;
 use crate::model::layer::projection;
@@ -29,7 +29,7 @@ impl ShortConv {
         builder: VarBuilder<'_>,
         hidden: usize,
         spec: &ShortConvolution,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let convolution = builder.pp("conv");
         Ok(Self {
             input: projection(hidden, 3 * hidden, spec.bias, false, builder.pp("in_proj"))?,
@@ -53,7 +53,7 @@ impl ShortConv {
         hidden: &Tensor,
         layer: usize,
         cache: &mut Cache,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (_, _, width) = hidden.dims3()?;
         let dtype = hidden.dtype();
         let projected = self.input.forward(hidden)?;

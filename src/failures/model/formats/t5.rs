@@ -1,8 +1,9 @@
 //! How running a T5 encoder-decoder network fails (src/model/t5,
-//! src/model/network, src/runtime/infer/encoder_decoder.rs). No loader builds
-//! one yet: choosing the decoder refuses `model_type: "t5"` before any weight
-//! is read (`ster.model.config.family-unknown`), so none of these causes can
-//! be met until a loader constructs the network.
+//! src/model/network, src/runtime/infer/encoder_decoder.rs). The loader
+//! (src/runtime/load/t5.rs) builds one from a `model_type: "t5"`
+//! checkpoint; most causes here are defects of Ster's own inputs to it, met
+//! only if Ster builds them wrong, and a pass the split network does not
+//! carry is refused by name.
 
 use wisent_errors::{Cause, Code, Operation};
 
@@ -10,7 +11,7 @@ use wisent_errors::{Cause, Code, Operation};
 const DOCS: &str = page!("model");
 
 /// What a defect of Ster's own T5 code tells its reader to do.
-const REPORT: &str = "report it at https://github.com/wisent-ai/ster/issues with the command, `ster --version` and the checkpoint: Ster builds these inputs itself, so this is a defect of Ster, not of the checkpoint or the prompt";
+const REPORT: &str = concat!("report it at https://github.com/", crate::own_owner_repository!(), "/issues with the command, `", crate::own_program!(), " --version` and the checkpoint: ", crate::own_name!(), " builds these inputs itself, so this is a defect of ", crate::own_name!(), ", not of the checkpoint or the prompt");
 
 /// One way the inputs Ster's own caller builds for a T5 pass disagree: each
 /// a defect of Ster, its observed the values the check compared.
@@ -127,7 +128,7 @@ pub static CONTEXT_UNSTATED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "bounding the sequences of the T5 checkpoint",
-    cause: "the checkpoint's config.json states no n_positions, so Ster has no sequence length to bound its prompts and training rows by",
+    cause: concat!("the checkpoint's config.json states no n_positions, so ", crate::own_name!(), " has no sequence length to bound its prompts and training rows by"),
     observed: "n_positions: absent",
     remedy: "add n_positions, the length the checkpoint was trained at, to its config.json",
     test: "tests/models/t5.sh::a_checkpoint_without_n_positions_is_refused",
@@ -183,17 +184,17 @@ pub static T5: Operation = Operation {
 /// The refusal of a pass handed inputs that disagree as `cause` says,
 /// `check` the values it compared, as an error of `stack` (`encoder`,
 /// `decoder`).
-pub fn inconsistent(cause: &'static Cause, stack: &str, check: &str) -> anyhow::Error {
+pub fn inconsistent(cause: &'static Cause, stack: &str, check: &str) -> wisent_errors::Fault {
     super::refuse(cause, &[("stack", stack), ("check", check)])
 }
 
 /// [`inconsistent`] where Candle's `Result` is the type.
-pub fn inconsistent_candle(cause: &'static Cause, stack: &str, check: &str) -> candle_core::Error {
+pub fn inconsistent_candle(cause: &'static Cause, stack: &str, check: &str) -> tensory::Error {
     super::super::refuse_candle(cause, &[("stack", stack), ("check", check)])
 }
 
 /// The refusal of a size past the platform's, `what` the step sizing it.
-pub fn overflow(what: &str, check: &str) -> anyhow::Error {
+pub fn overflow(what: &str, check: &str) -> wisent_errors::Fault {
     super::refuse(&SIZE_OVERFLOW, &[("what", what), ("check", check)])
 }
 
@@ -203,7 +204,7 @@ pub fn unreserved(
     what: &str,
     cells: usize,
     error: &std::collections::TryReserveError,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     super::refuse(
         &MEMORY_UNRESERVED,
         &[("what", what), ("cells", &cells.to_string()), ("error", &error.to_string())],

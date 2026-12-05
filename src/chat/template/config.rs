@@ -2,8 +2,8 @@
 //! template itself, in either shape `transformers` wrote it, and the special
 //! tokens it writes.
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::failures::{chat as causes, refuse};
 
@@ -52,6 +52,7 @@ fn name(entry: &Value) -> Option<String> {
 
 /// A listed entry's name quoted, or `(unnamed)`.
 fn shown_name(entry: &Value) -> String {
+    // fallback: a listed template that gives itself no name is shown as unnamed.
     name(entry).map_or("(unnamed)".to_owned(), |name| format!("{name:?}"))
 }
 

@@ -2,8 +2,8 @@
 //! head, the grouped output projection, the sinks, and the compressor and
 //! indexer a compressed or sparse layer reaches past its window with.
 
-use candle_core::DType;
-use candle_nn::{VarBuilder, linear_no_bias};
+use tensory::DType;
+use neurony::{VarBuilder, linear_no_bias};
 
 use super::{CompressedAttention, Reach};
 use crate::model::{
@@ -21,7 +21,7 @@ impl CompressedAttention {
         spec: &CompressedSpec,
         eps: f64,
         layer: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let block = builder.pp("self_attn");
         let at = |set: u128| set >> layer & 1 == 1;
         let rms = NormSpec {

@@ -1,14 +1,14 @@
 //! The failure catalogue's requests: the same answers `ster errors list`
 //! and `ster errors show` print.
 
-use anyhow::Result;
-use serde::Deserialize;
+use wisent_errors::Fallible as Result;
+use dane::FromData;
 
 use super::{Validate, require};
 
 /// `errors/list`: no fields.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(deny_unknown_fields)]
 pub(in crate::request) struct ErrorsListRequest {}
 
 impl Validate for ErrorsListRequest {
@@ -18,10 +18,9 @@ impl Validate for ErrorsListRequest {
 }
 
 /// `errors/show`: one functionality by its id, as `errors/list` names it.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, FromData)]
+#[data(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::request) struct ErrorsShowRequest {
-    #[serde(default)]
     pub(in crate::request) id: String,
 }
 
@@ -32,7 +31,7 @@ impl Validate for ErrorsShowRequest {
             "errors/show",
             "id",
             "the functionality's id, as errors/list names it",
-            "the FUNCTIONALITY argument of `ster errors show`",
+            concat!("the FUNCTIONALITY argument of `", ster::own_program!(), " errors show`"),
         )
     }
 }

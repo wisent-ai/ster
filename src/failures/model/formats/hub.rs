@@ -2,37 +2,58 @@
 //! answered, a connection that was not made or broke, and a file that
 //! arrived and could not be put into the cache.
 
-use hf_hub::api::sync::ApiError;
+use crate::runtime::hub::{cache_dir, HubError};
 
 use super::super::{file, refuse_from};
 use super::checkpoint;
 
 /// The status a Hub request answered with, wherever in `error`'s chain the
-/// HTTP client's error sits; the Hub client keeps it boxed.
-fn status(error: &anyhow::Error) -> Option<u16> {
-    error.chain().find_map(|cause| {
-        let client = cause
-            .downcast_ref::<ureq::Error>()
-            .or_else(|| cause.downcast_ref::<Box<ureq::Error>>().map(AsRef::as_ref));
-        match client {
-            Some(ureq::Error::Status(status, _)) => Some(*status),
-            _ => None,
-        }
+/// HTTP client's error sits.
+fn status(error: &wisent_errors::Fault) -> Option<u16> {
+    error.layers().find_map(|cause| match cause.downcast_ref::<wolanie2::Error>() {
+        Some(wolanie2::Error::Status(status, _)) => Some(*status),
+        _ => None,
     })
 }
 
 /// Whether the Hub client failed writing into its cache, not talking to the
 /// Hub.
-fn cache_write(error: &anyhow::Error) -> bool {
+fn cache_write(error: &wisent_errors::Fault) -> bool {
     error
-        .chain()
-        .any(|cause| matches!(cause.downcast_ref::<ApiError>(), Some(ApiError::IoError(_))))
+        .layers()
+        .any(|cause| matches!(cause.downcast_ref::<HubError>(), Some(HubError::Cache { .. })))
 }
 
-/// The cache the Hub client writes into: `$HF_HOME/hub`, else
-/// `~/.cache/huggingface/hub`, and its state.
+/// The refusal of a Hub request for `what` that never left: the token
+/// `huggingface-cli login` stored could not be read, wherever in `error`'s
+/// chain the Hub client's error sits; `Err(error)` unchanged otherwise.
+fn token_unread(what: &str, error: wisent_errors::Fault) -> Result<wisent_errors::Fault, wisent_errors::Fault> {
+    let unread = error.layers().find_map(|cause| match cause.downcast_ref::<HubError>() {
+        Some(HubError::Token { path, error }) => Some((path.clone(), file::kind(error), error.to_string())),
+        _ => None,
+    });
+    let Some((token, kind, said)) = unread else {
+        return Err(error);
+    };
+    let state = file::state(&token);
+    let shown = token.display().to_string();
+    Ok(refuse_from(
+        &checkpoint::TOKEN_UNREADABLE,
+        &[
+            ("what", what),
+            ("token", &shown),
+            ("token_state", &state),
+            ("kind", &kind),
+            ("error", &said),
+        ],
+        error,
+    ))
+}
+
+/// The cache the Hub client writes into (`HF_HUB_CACHE`, else
+/// `$HF_HOME/hub`, else `~/.cache/huggingface/hub`), and its state.
 fn cache() -> (String, String) {
-    let path = hf_hub::Cache::from_env().path().clone();
+    let path = cache_dir();
     (path.display().to_string(), file::state(&path))
 }
 
@@ -57,15 +78,19 @@ pub fn repository_refusal(
     model: &str,
     revision: Option<&str>,
     url: &str,
-    error: anyhow::Error,
-) -> anyhow::Error {
-    let shown = format!("{error:#}");
+    error: wisent_errors::Fault,
+) -> wisent_errors::Fault {
     // The Hub client asks for its default branch when no revision is given.
     let revision = match revision {
         Some(revision) => revision,
         None => "main",
     };
     let what = format!("the file list of {model} at revision {revision}");
+    let error = match token_unread(&what, error) {
+        Ok(refused) => return refused,
+        Err(error) => error,
+    };
+    let shown = format!("{error:#}");
     let cause = match status(&error) {
         // https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5
         Some(401 | 403 | 404) => &checkpoint::REPOSITORY_UNKNOWN,
@@ -93,9 +118,13 @@ pub fn repository_refusal(
 /// The refusal of fetching `name` of the Hub repository `model` from `url`,
 /// which its file list named: the Hub refusing it, limiting or failing, a
 /// connection that broke, or the file not written into the cache.
-pub fn download_refusal(name: &str, model: &str, url: &str, error: anyhow::Error) -> anyhow::Error {
-    let shown = format!("{error:#}");
+pub fn download_refusal(name: &str, model: &str, url: &str, error: wisent_errors::Fault) -> wisent_errors::Fault {
     let what = format!("{name} of {model}");
+    let error = match token_unread(&what, error) {
+        Ok(refused) => return refused,
+        Err(error) => error,
+    };
+    let shown = format!("{error:#}");
     let (cache, cache_state) = cache();
     let cause = if cache_write(&error) {
         &checkpoint::DOWNLOAD_UNCACHED

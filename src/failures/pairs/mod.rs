@@ -9,7 +9,7 @@ use wisent_errors::{Cause, Code, Operation};
 use super::{file, refuse};
 
 /// What a pair set is, for the `ster.file` refusals that name it.
-pub const FORM: &str = "the JSON `ster pairs add`, `ster pairs import` or `ster pairs synthesize` writes, {\"trait_name\": \"<trait>\", \"pairs\": [{\"positive\": \"<text>\", \"negative\": \"<text>\"}]} as docs/examples/pairs.json shows";
+pub const FORM: &str = concat!("the JSON `", crate::own_program!(), " pairs add`, `", crate::own_program!(), " pairs import` or `", crate::own_program!(), " pairs synthesize` writes, {\"trait_name\": \"<trait>\", \"pairs\": [{\"positive\": \"<text>\", \"negative\": \"<text>\"}]} as docs/examples/pairs.json shows");
 
 pub mod author;
 #[path = "io/export.rs"]
@@ -33,7 +33,7 @@ pub static MISSING: Cause = Cause {
     failed: "reading pair set {path}",
     cause: "no file is there: nothing at {path} is the pair set named",
     observed: "path: {path} ({state}); its directory {parent}; the system answered: {error}",
-    remedy: "name an existing pair-set file (`ls -ln {parent}` shows what that directory holds), or write one with `ster pairs add --pairs {path} --positive <text> --negative <text>`",
+    remedy: concat!("name an existing pair-set file (`ls -ln {parent}` shows what that directory holds), or write one with `", crate::own_program!(), " pairs add --pairs {path} --positive <text> --negative <text>`"),
     test: "tests/pairs/imports/file.sh::a_missing_pair_set_is_refused",
 };
 
@@ -45,7 +45,7 @@ pub static EMPTY: Cause = Cause {
     failed: "checking pair set {label}",
     cause: "pair set {label} contains no pairs",
     observed: "pairs: 0; trait_name: \"{trait}\"",
-    remedy: "add a pair with `ster pairs add --pairs <file> --positive <text> --negative <text>`, or name a set that holds pairs",
+    remedy: concat!("add a pair with `", crate::own_program!(), " pairs add --pairs <file> --positive <text> --negative <text>`, or name a set that holds pairs"),
     test: "tests/pairs/imports/file.sh::removing_the_last_pair_is_refused_and_the_file_kept",
 };
 
@@ -57,7 +57,7 @@ pub static BLANK: Cause = Cause {
     failed: "checking pair set {label}",
     cause: "pair set {label} contains an empty positive or negative prompt",
     observed: "pair {index} has an empty {side}",
-    remedy: "write that side with `ster pairs edit --pairs <file> --index {index} --{side} <text>`, or take the pair out with `ster pairs remove --pairs <file> --index {index}`",
+    remedy: concat!("write that side with `", crate::own_program!(), " pairs edit --pairs <file> --index {index} --{side} <text>`, or take the pair out with `", crate::own_program!(), " pairs remove --pairs <file> --index {index}`"),
     test: "tests/pairs/imports/file.sh::a_pair_with_an_empty_side_is_refused",
 };
 
@@ -85,9 +85,13 @@ pub(super) static OPERATIONS: &[&Operation] = &[
     &author::EDIT,
     &author::SAVE,
     &author::MERGE,
+    &author::OUTPUT,
+    &author::SPLIT,
+    &author::SAMPLE,
     &inspect::DEDUPE,
     &inspect::INSPECT,
     &rows::ROWS,
+    &import::FIELDS,
     &import::IMPORT,
     &export::EXPORT,
     &synthesize::SYNTHESIZE,

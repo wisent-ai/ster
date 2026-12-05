@@ -3,20 +3,21 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../qualification/runtime.mjs';
 import { createCheckpoint, greedyGeneration } from '../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX, ID } from "../support/names.mjs";
 
 await qualify('steering/mixed', async run => {
     const { model, config, declaration, declarationBytes } = await createCheckpoint(run, 'checkpoint');
     const generation = greedyGeneration(run);
     const prompt = JSON.parse(declarationBytes).verification.prompt;
-    const strength = Number(run.input('STER_TEST_STRENGTH'));
+    const strength = Number(run.input(`${ENVIRONMENT_PREFIX}TEST_STRENGTH`));
     // Additive identity and zero-based final layer are mathematical/native boundaries:
-    // https://ster.wisent.com/docs/steering
+    // the product's site, /docs/concept-intervention
     const zeroStrength = 0;
     assert.ok(Number.isFinite(strength) && strength !== zeroStrength, 'qualification needs an explicit finite nonzero steering strength');
     const doubledStrength = strength + strength;
     assert.ok(Number.isFinite(doubledStrength), 'the declared doubled steering experiment must remain finite');
     // Native model layers are indexed from zero through count minus one:
-    // https://ster.wisent.com/docs/cli/vector-train
+    // the product's site, /docs/cli/vector-train
     const lastLayer = config.num_hidden_layers - 1;
     run.report.experiment = { prompt, strength, doubledStrength, lastLayer };
     const source = join(run.repo, 'docs', 'examples', 'pairs.json');
@@ -26,8 +27,8 @@ await qualify('steering/mixed', async run => {
     const opposite = join(run.fixture, 'opposite.json');
     writeFileSync(opposite, JSON.stringify({ ...input, trait_name: 'restless',
         pairs: input.pairs.map(({ positive, negative, ...metadata }) => ({ ...metadata, positive: negative, negative: positive })) }));
-    const calm = join(run.fixture, 'calm.ster.json');
-    const restless = join(run.fixture, 'restless.ster.json');
+    const calm = join(run.fixture, `calm.${ID}.json`);
+    const restless = join(run.fixture, `restless.${ID}.json`);
     for (const [pairs, output] of [[source, calm], [opposite, restless]]) {
         await run.cli(['vector', 'train', '--model', model, '--pairs', pairs, '--output', output,
             '--layers', String(lastLayer), '--method', 'caa', '--device', 'cpu', '--precision', 'f32', '--chat-template', 'off'], SUCCESS);

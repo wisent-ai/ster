@@ -4,7 +4,7 @@
 //! contract is wisent-errors' docs/diagnosis.md; the list is the catalogue's,
 //! held to it by tests/doctor.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 use wisent_errors::diagnosis::{self, Check, Probe};
 use wisent_errors::{Code, Failure, Operation};
 
@@ -19,10 +19,10 @@ fn operation(id: &str) -> &'static Operation {
 }
 
 /// A failure the way the command that runs `point` would raise it.
-fn failure_of(point: &str, error: &anyhow::Error) -> Failure {
+fn failure_of(point: &str, error: &wisent_errors::Fault) -> Failure {
     match ster::failures::declared(error) {
         Some(declared) => declared.failure(),
-        None => Failure::or_fallback(point, Code::Unknown, "ster").detail(format!("{error:#}")),
+        None => Failure::or_fallback(point, Code::Unknown, ster::own_id!()).detail(format!("{error:#}")),
     }
 }
 
@@ -72,12 +72,12 @@ pub(crate) fn checks() -> Vec<Check> {
         Check {
             operation: operation("wisent-errors.telemetry.deliver"),
             probe: Probe::Skipped(
-                "it sends the events that wait; `ster telemetry flush` does, and ster.telemetry checks where they go",
+                concat!("it sends the events that wait; `", ster::own_program!(), " telemetry flush` does, and ster.telemetry checks where they go"),
             ),
         },
         Check {
             operation: operation("wisent-errors.support.report"),
-            probe: Probe::Skipped("it files a report with Ster's support"),
+            probe: Probe::Skipped(concat!("it files a report with ", ster::own_name!(), "'s support")),
         },
         Check {
             operation: operation("wisent-errors.support.status"),
@@ -95,28 +95,29 @@ fn errors() -> Result<String, Failure> {
             operations.len()
         ))
     } else {
-        Err(Failure::or_fallback("ster.errors", Code::Unknown, "ster")
+        Err(Failure::or_fallback("ster.errors", Code::Unknown, ster::own_id!())
             .detail(format!(
                 "the failure catalogue this build carries does not hold together: {}",
                 problems.join("; ")
             ))
-            .remedy("install a released ster: `stado product update ster --surface cli`"))
+            .remedy(concat!("install a released ", ster::own_program!(), " with the ", ster::own_program!(), " release installer at `stado://releases/", ster::own_id!(), "/<version>/<platform>/install.sh`, which places it in ~/.local/bin")))
     }
 }
 
 fn telemetry() -> Result<String, Failure> {
     let telemetry = super::telemetry::telemetry();
     let Some(directory) = telemetry.directory() else {
-        return Err(Failure::or_fallback("ster.telemetry", Code::Config, "ster")
+        return Err(Failure::or_fallback("ster.telemetry", Code::Config, ster::own_id!())
             .detail("no directory for telemetry: neither WISENT_TELEMETRY_HOME, XDG_STATE_HOME nor HOME is set")
-            .remedy("set HOME, or WISENT_TELEMETRY_HOME to a directory ster may write"));
+            .remedy(concat!("set HOME, or WISENT_TELEMETRY_HOME to a directory ", ster::own_program!(), " may write")));
     };
     let probe = directory.join(".doctor");
+    // lifetime: the telemetry directory is wisent-errors' own and stays; the probe file is removed two lines below.
     std::fs::create_dir_all(directory)
         .and_then(|()| std::fs::write(&probe, b"doctor"))
         .and_then(|()| std::fs::remove_file(&probe))
         .map_err(|error| {
-            Failure::or_fallback("ster.telemetry", Code::Config, "ster")
+            Failure::or_fallback("ster.telemetry", Code::Config, ster::own_id!())
                 .detail(format!("writing in {}: {error}", directory.display()))
                 .remedy(format!(
                     "make {} writable for this user, or set WISENT_TELEMETRY_HOME to one that is",
@@ -163,6 +164,7 @@ fn show() -> Result<String, Failure> {
     Ok(format!(
         "the workspace holds {} pair set(s), active: {}",
         summary.pair_sets.len(),
+        // fallback: a workspace with no active pair set says none.
         summary.active_pair_set.as_deref().unwrap_or("none")
     ))
 }
@@ -176,9 +178,9 @@ fn active() -> Result<String, Failure> {
 /// The findings and the status `ster doctor` exits with, as `ster request
 /// doctor` answers them: the diagnosis completed even when a functionality
 /// failed, and the desktop's Diagnosis screen shows each finding.
-pub(crate) fn document() -> serde_json::Value {
+pub(crate) fn document() -> dane::Value {
     let findings = diagnosis::diagnose(&checks());
-    serde_json::json!({
+    dane::json!({
         "findings": diagnosis::to_json(&findings),
         "status": diagnosis::exit_status(&findings),
     })
@@ -190,7 +192,7 @@ pub(super) fn run(json: bool) -> Result<()> {
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&diagnosis::to_json(&findings))?
+            dane::to_string_pretty(&diagnosis::to_json(&findings))?
         );
     } else {
         println!("{}", diagnosis::render(&findings));

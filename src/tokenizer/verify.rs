@@ -2,8 +2,8 @@
 //! encode the declaration's verification text, check every encoded token
 //! against the vocabulary's own identity for it, and decode the ids back.
 
-use anyhow::Result;
-use tokenizers::Tokenizer;
+use wisent_errors::Fallible as Result;
+use tokenizery::Tokenizer;
 use wisent_errors::Cause;
 
 use super::{VerificationReport, declaration::Verification};
@@ -33,6 +33,7 @@ pub(super) fn inspect_native(
     for (position, (id, token)) in encoding.get_ids().iter().zip(tokens).enumerate() {
         let declared = saved.token_to_id(token);
         if declared != Some(*id) {
+            // fallback: a token the vocabulary holds no identity for is shown as having no id.
             let declared = declared.map_or_else(|| "no id".to_owned(), |declared| format!("id {declared}"));
             return Err(at(
                 &causes::IDENTITY_MISMATCH,

@@ -1,7 +1,7 @@
 //! The decoder's stack of layers, built once per stored layer.
 
-use candle_nn::VarBuilder;
-use candle_transformers::models::llama::Config;
+use neurony::VarBuilder;
+use transformatory::models::llama::Config;
 
 use crate::lora::Adapters;
 
@@ -22,7 +22,7 @@ pub(super) fn stack(
     config: &Config,
     architecture: &Architecture,
     adapters: &Adapters,
-) -> candle_core::Result<Vec<DecoderLayer>> {
+) -> tensory::Result<Vec<DecoderLayer>> {
     let names = architecture.names;
     let shared = match architecture.shared_blocks {
         Some(blocks) => blocks
@@ -35,7 +35,7 @@ pub(super) fn stack(
                     SharedBlock::load(&block_builder, config, architecture, owner, blocks)?;
                 Ok((block, block_builder))
             })
-            .collect::<candle_core::Result<Vec<_>>>()?,
+            .collect::<tensory::Result<Vec<_>>>()?,
         None => Vec::new(),
     };
     let stored = match (architecture.recurrence, architecture.loops) {
@@ -77,7 +77,7 @@ pub(super) fn stack(
                 block,
             )
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     Ok((0..config.num_hidden_layers)
         .map(|index| match architecture.recurrence {
             Some(recurrence) => physical[recurrence.stored(index)].clone(),

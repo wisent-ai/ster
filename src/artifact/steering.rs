@@ -4,8 +4,8 @@
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
 
 use super::{ARTIFACT_SCHEMA_VERSION, Document};
 use crate::failures::{file, refuse, steering};
@@ -14,7 +14,7 @@ use crate::{chat, runtime::Precision};
 /// What a steering artifact is called in a refusal of its file.
 const ROLE: &str = "the steering artifact";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, ToData, FromData)]
 pub struct LayerVector {
     pub layer: usize,
     pub values: Vec<f32>,
@@ -22,7 +22,7 @@ pub struct LayerVector {
     pub train_accuracy: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, ToData, FromData)]
 pub struct SteeringArtifact {
     pub schema_version: u32,
     pub product: String,
@@ -45,7 +45,7 @@ pub struct SteeringArtifact {
     /// schema version does not move. It is deliberately not a `metadata`
     /// entry: provenance the product wrote must stay distinguishable from
     /// notes the operator wrote.
-    #[serde(default)]
+    #[data(default)]
     pub precision: Option<String>,
     /// Whether the pairs this direction was fitted from were read through the
     /// model's own chat template: `"applied"`, `"absent"`, or `"off"`, the
@@ -60,13 +60,13 @@ pub struct SteeringArtifact {
     /// nothing about the artifact used to say so.
     ///
     /// `None` means an artifact written before this field existed.
-    #[serde(default)]
+    #[data(default)]
     pub chat_template: Option<String>,
     pub trait_name: String,
     pub method: String,
     pub hidden_size: usize,
     pub vectors: Vec<LayerVector>,
-    #[serde(default)]
+    #[data(default)]
     pub metadata: BTreeMap<String, String>,
 }
 
@@ -106,7 +106,7 @@ impl SteeringArtifact {
                 &[("path", &path.display().to_string())],
             ));
         }
-        let value: Self = serde_json::from_slice(&bytes)
+        let value: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(ROLE, steering::FORM, path, &error))?;
         value.validate()?;
         Ok(value)
@@ -116,11 +116,13 @@ impl SteeringArtifact {
         self.validate()?;
         let left = "no artifact was written there";
         if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            // lifetime: the directory of the steering artifact the caller names, kept as the caller's.
             fs::create_dir_all(parent).map_err(|error| {
                 file::write::refusal("creating the directory of", ROLE, path, left, &error)
             })?;
         }
         let bytes = crate::json::compact(self).into_bytes();
+        // lifetime: the steering artifact the caller names, kept until the caller removes it.
         fs::write(path, bytes)
             .map_err(|error| file::write::refusal("writing", ROLE, path, left, &error))
     }

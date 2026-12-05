@@ -12,12 +12,15 @@ Declare the qualification inputs in the test host's environment:
   strings for that host, including model, prompts and training declarations.
   Do not include the command words, `--reward` or `--output`; the runner owns
   the latter arguments. Use the actual `ster tune grpo --help` contract for
-  the required declarations, not an assumed training profile.
+  the required declarations, not an assumed training profile: since the
+  generation engine it includes `--rollout-batch`, `--kv-block-tokens` and
+  `--kv-blocks`, so a file written before then is refused by clap until
+  they are added.
 - `STER_TEST_REWARD_URL`: the real scorer's URL with the JSON-pointer fragment
   naming its reward field. Malformed credentials must prevent contacting it.
 
-Run `kompilator test --manifest-path Cargo.toml --test scorer-credentials` on the qualification host.
-Reports are retained under `target/real-tests/scorer-credentials/`, one per
+Run `kompilator test --package-dir . --test scorer-credentials` on the qualification host.
+Reports are retained under `<checkout>/target/real-tests/scorer-credentials/`, one per
 refusal, with source revision, source patch, command arguments, exit status,
 stdout and stderr. The invalid credential values are not written into reports.
 This runner supplies only invalid credentials and never reads a real bearer.
