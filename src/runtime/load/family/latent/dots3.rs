@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use transformatory::models::llama::LlamaConfig;
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Architecture, GateFunction, LatentAttention, RopeScaling, WindowLatent};
 use crate::runtime::load::family::read::{first, flag, number, text, whole};
@@ -57,7 +59,7 @@ pub(in crate::runtime::load::family) fn dots3_note(
             Unimplemented,
             in raw,
             ["swa_qk_rope_head_dim", "qk_rope_head_dim"],
-            "{} rotates {} components per sliding-window head and {} per full-attention head; Ster builds both rotations at one width",
+            "{} rotates {} components per sliding-window head and {} per full-attention head; {NAME} builds both rotations at one width",
             path.display(),
             window.rotated,
             full.rotated
@@ -70,7 +72,7 @@ pub(in crate::runtime::load::family) fn dots3_note(
                 Unimplemented,
                 in raw,
                 [key],
-                "{} declares {key} {other:?}; Ster implements Dots3-Note's headwise gate",
+                "{} declares {key} {other:?}; {NAME} implements Dots3-Note's headwise gate",
                 path.display()
             ),
         }

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint } from '../../qualification/inputs.mjs';
+import { ID } from "../../support/names.mjs";
 
 await qualify('pairs/merge', async run => {
     const source = join(run.repo, 'docs', 'examples', 'pairs.json');
@@ -27,7 +28,7 @@ await qualify('pairs/merge', async run => {
     ]);
     assert.equal(result.report.pair_count, expected.pairs.length);
     const { model, config, declaration, declarationBytes } = await createCheckpoint(run, 'checkpoint');
-    const direction = join(run.fixture, 'weather.ster.json');
+    const direction = join(run.fixture, `weather.${ID}.json`);
     await run.cli(['vector', 'train', '--model', model, '--pairs', output, '--output', direction, '--layers', 'all',
         '--method', 'caa', '--device', 'cpu', '--precision', 'f32', '--chat-template', 'off'], SUCCESS);
     const directionBytes = readFileSync(direction);

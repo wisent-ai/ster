@@ -56,7 +56,7 @@ fn installed() -> Option<(PathBuf, &'static str)> {
 /// The `stado` Stado's stated order finds: `STADO_BIN`, else `PATH`, else
 /// `${STADO_BIN_DIR:-$HOME/.stado/bin}/stado`. A `STADO_BIN` naming no file
 /// is refused rather than passed over: it is the one place a caller names.
-pub(super) fn program() -> anyhow::Result<Found> {
+pub(super) fn program() -> wisent_errors::Fallible<Found> {
     if let Some(named) = set(PROGRAM) {
         let path = PathBuf::from(named);
         if path.is_file() {
@@ -86,7 +86,7 @@ pub(super) fn program() -> anyhow::Result<Found> {
 }
 
 /// The refusal of a `stado` found at none of Stado's three places.
-fn absent() -> anyhow::Error {
+fn absent() -> wisent_errors::Fault {
     let (place, state) = match installed() {
         Some((path, through)) => (
             format!("{} (from {through})", path.display()),
@@ -123,20 +123,20 @@ fn started(found: &Found, call: &str, error: &std::io::Error) -> Vec<(&'static s
 }
 
 /// The refusal of the `stado` found, which this account may not execute.
-pub(super) fn not_executable(found: &Found, call: &str, error: &std::io::Error) -> anyhow::Error {
+pub(super) fn not_executable(found: &Found, call: &str, error: &std::io::Error) -> wisent_errors::Fault {
     raised(&causes::STADO_NOT_EXECUTABLE, &started(found, call, error))
 }
 
 /// The refusal of the `stado` found, which the system says is not there
 /// when it is started: it was removed after it was found, or it is a script
 /// whose interpreter does not exist.
-pub(super) fn unlaunchable(found: &Found, call: &str, error: &std::io::Error) -> anyhow::Error {
+pub(super) fn unlaunchable(found: &Found, call: &str, error: &std::io::Error) -> wisent_errors::Fault {
     let mut values = started(found, call, error);
     values.push(("interpreter", interpreter(&found.path)));
     raised(&causes::STADO_UNLAUNCHABLE, &values)
 }
 
-fn raised(cause: &'static wisent_errors::Cause, values: &[(&'static str, String)]) -> anyhow::Error {
+fn raised(cause: &'static wisent_errors::Cause, values: &[(&'static str, String)]) -> wisent_errors::Fault {
     let values: Vec<(&str, &str)> = values.iter().map(|(name, value)| (*name, value.as_str())).collect();
     refuse(cause, &values)
 }

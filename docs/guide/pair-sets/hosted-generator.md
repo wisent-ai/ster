@@ -1,7 +1,7 @@
 # Synthesis through Stado's inference alternatives
 
 How `ster pairs synthesize --generator brama` and `ster decisions synthesize`
-reach a hosted model. The [pair sets guide](../pair-sets.md) links here from
+reach a hosted model. The [pair sets guide](README.md) links here from
 its synthesis section.
 
 Ster names no model service, gateway, key or provider, and reads no bearer.

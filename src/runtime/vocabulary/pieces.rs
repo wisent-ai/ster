@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
-use tokenizers::{
+use wisent_errors::Fallible as Result;
+use dane::Value;
+use tokenizery::{
     SplitDelimiterBehavior, Tokenizer,
     pre_tokenizers::split::{Split, SplitPattern},
     processors::template::{Template, TemplateProcessing},
@@ -18,7 +18,7 @@ use crate::failures::{
 
 /// The refusal of the tokenizers library to build Ster's `model` for the
 /// vocabulary at `path` of `rows` tokens, `built` what Ster gave it.
-fn unbuilt(model: &str, path: &Path, rows: usize, built: &str, error: &dyn std::fmt::Display) -> anyhow::Error {
+fn unbuilt(model: &str, path: &Path, rows: usize, built: &str, error: &dyn std::fmt::Display) -> wisent_errors::Fault {
     refuse(
         &MODEL_UNBUILT,
         &[
@@ -63,14 +63,14 @@ pub(super) fn prefixed(
     let template = |sequences: &[&str]| -> Result<Template> {
         let mut pieces: Vec<Value> = prefix
             .iter()
-            .map(|id| serde_json::json!({ "SpecialToken": { "id": id, "type_id": 0 } }))
+            .map(|id| dane::json!({ "SpecialToken": { "id": id, "type_id": 0 } }))
             .collect();
         pieces.extend(
             sequences
                 .iter()
-                .map(|id| serde_json::json!({ "Sequence": { "id": id, "type_id": 0 } })),
+                .map(|id| dane::json!({ "Sequence": { "id": id, "type_id": 0 } })),
         );
-        serde_json::from_value(Value::Array(pieces)).map_err(|error| refused(&error))
+        dane::from_value(Value::Array(pieces)).map_err(|error| refused(&error))
     };
     TemplateProcessing::builder()
         .single(template(&["A"])?)
@@ -82,7 +82,7 @@ pub(super) fn prefixed(
 
 /// A pre-tokenizer that cuts every match of `pattern` out as its own
 /// stretch, or the tokenizers library's refusal to compile it.
-fn split(pattern: &str) -> tokenizers::Result<tokenizers::PreTokenizerWrapper> {
+fn split(pattern: &str) -> tokenizery::Result<tokenizery::PreTokenizerWrapper> {
     let regex = SplitPattern::Regex(pattern.to_owned());
     Ok(Split::new(regex, SplitDelimiterBehavior::Isolated, false)?.into())
 }
@@ -96,7 +96,7 @@ pub(super) fn isolate(
     key: &str,
     threshold: u64,
     path: &Path,
-) -> Result<tokenizers::PreTokenizerWrapper> {
+) -> Result<tokenizery::PreTokenizerWrapper> {
     split(pattern).map_err(|error| {
         refuse(
             &SPLIT_UNCOMPILABLE,
@@ -118,6 +118,6 @@ pub(super) fn class_split(
     pattern: &'static str,
     path: &Path,
     rows: usize,
-) -> Result<tokenizers::PreTokenizerWrapper> {
+) -> Result<tokenizery::PreTokenizerWrapper> {
     split(pattern).map_err(|error| unbuilt("split pattern", path, rows, &format!("pattern {pattern:?}"), &error))
 }

@@ -7,9 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::ToData;
+use dane::Value;
 
 use crate::failures::{file, fixture::output as causes, refuse};
 use crate::{DeviceChoice, Runtime};
@@ -19,20 +19,20 @@ mod tokenizer;
 mod verify;
 mod weights;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ActivationReport {
     pub layer: usize,
     pub width: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct FixtureReport {
     pub path: PathBuf,
     pub configuration: Value,
     pub declaration: Value,
     pub tensor_count: usize,
     pub verification: Vec<ActivationReport>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub tokenizer_verification: Option<crate::tokenizer::VerificationReport>,
 }
 
@@ -120,7 +120,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
             .values()
             .map(|tensor| tensor.elem_count() * tensor.dtype().size_in_bytes())
             .sum();
-        candle_core::safetensors::save(&tensors, &checkpoint).map_err(|error| {
+        tensory::safetensors::save(&tensors, &checkpoint).map_err(|error| {
             // The system's own answer when the write itself failed, so its
             // kind (a full disk, a refused directory) reaches the refusal.
             match crate::failures::file::tensors::io(&error) {
@@ -187,7 +187,7 @@ pub fn create(declaration: &Path, output: &Path) -> Result<FixtureReport> {
 }
 
 /// The refusal of writing `bytes` bytes of the fixture's `what` to `path`.
-fn unwritten(what: &str, path: &Path, bytes: usize, error: &std::io::Error) -> anyhow::Error {
+fn unwritten(what: &str, path: &Path, bytes: usize, error: &std::io::Error) -> wisent_errors::Fault {
     refuse(
         &causes::FILE_UNWRITTEN,
         &[

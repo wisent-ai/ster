@@ -9,6 +9,7 @@ use super::super::file::FILE;
 use super::super::model::weights::LOAD;
 use super::super::workflow::prompts::PROMPTS;
 use super::DOCS;
+use super::environment::ENVIRONMENT;
 
 pub static USER_TEMPLATE_ABSENT: Cause = Cause {
     id: "user-template-absent",
@@ -42,7 +43,7 @@ pub static TURN_EMPTY: Cause = Cause {
     failed: "sampling assistant turn {turn} of a conversation",
     cause: "assistant turn {turn} of a sampled conversation was empty: its first token ended the sequence, so it has nothing to take a gradient through, and dropping it would bias the group's baseline",
     observed: "turn {turn}: 0 tokens",
-    remedy: "raise --temperature so the policy draws other first tokens, or train the policy with ster tune sft first so it answers these prompts",
+    remedy: concat!("raise --temperature so the policy draws other first tokens, or train the policy with ", crate::own_program!(), " tune sft first so it answers these prompts"),
     test: "tests/tuning/runs/objectives.sh::an_empty_assistant_turn_is_refused",
 };
 
@@ -63,19 +64,20 @@ pub static TURNS_FEW: Cause = Cause {
     usage: true,
     exit: None,
     failed: "playing conversations of --turns {turns} with the simulated user {user}",
-    cause: "a conversation with a simulated user needs --turns of at least 2; one turn is ster generate, since the user answers only after the model's first turn",
+    cause: concat!("a conversation with a simulated user needs --turns of at least 2; one turn is ", crate::own_program!(), " generate, since the user answers only after the model's first turn"),
     observed: "--turns {turns}",
-    remedy: "give --turns 2 or more, or answer each prompt once with ster generate --prompts",
+    remedy: concat!("give --turns 2 or more, or answer each prompt once with ", crate::own_program!(), " generate --prompts"),
     test: "tests/tuning/runs/objectives.sh::a_conversation_of_one_turn_is_refused",
 };
 
 /// `ster converse`: conversations played between a model and a simulated
-/// user, with no gradient, as `tune grpo --turns` plays them.
+/// user or an environment, with no gradient, as `tune grpo --turns` plays
+/// them.
 pub static CONVERSE: Operation = Operation {
     id: "ster.converse",
-    entries: &["ster converse"],
-    uses: &[&PROMPTS, &LOAD, &ROLLOUT, &FILE],
-    summary: "read the prompt set, load the model (with its adapter) and the simulated user, and write each conversation they play as one JSON line",
+    entries: &[concat!(crate::own_program!(), " converse")],
+    uses: &[&PROMPTS, &LOAD, &ROLLOUT, &ENVIRONMENT, &FILE],
+    summary: "read the prompt set, load the model (with its adapter) and the simulated user or reach the environment, and write each conversation they play as one JSON line",
     docs: DOCS,
     warnings: &[],
     causes: &[&TURNS_FEW],

@@ -14,7 +14,7 @@ use super::DOCS;
 use super::layers::LAYERS;
 
 /// What a prompt set is, for the `ster.file` refusals that name it.
-pub const FORM: &str = "a JSON object {\"prompts\": [\"…\"]} listing one prompt per string";
+pub const FORM: &str = "a JSON object {\"prompts\": [\"…\"]} listing one prompt per string, or per object {\"prompt\": \"…\", \"images\": [\"…\"]} on a vision-language checkpoint";
 
 pub static MISSING: Cause = Cause {
     id: "prompts-missing",
@@ -66,7 +66,7 @@ pub static STATES_NOT_FINITE: Cause = Cause {
 /// `ster extract`: the hidden states a model reaches for each prompt.
 pub static EXTRACT: Operation = Operation {
     id: "ster.extract",
-    entries: &["ster extract", "ster request extract"],
+    entries: &[concat!(crate::own_program!(), " extract"), concat!(crate::own_program!(), " request extract")],
     uses: &[&PROMPTS, &LOAD, &TEMPLATE, &LAYERS, &ENCODE, &FILE],
     summary: "read the prompt set before any weight, read each prompt through the model at the layers named, and write every layer's last-position state as one JSON document",
     docs: DOCS,

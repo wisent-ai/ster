@@ -3,20 +3,21 @@ import { copyFileSync, readFileSync, realpathSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, nativeInteger, trainingFlags } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('tuning/system', async run => {
     const { model: bareModel } = await createCheckpoint(run, 'bare-model');
     const { model: chatModel } = await createCheckpoint(run, 'chat-model');
-    const source = realpathSync(run.input('STER_TEST_EXAMPLES'));
+    const source = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_EXAMPLES`));
     const sourceBytes = readFileSync(source);
     const examples = JSON.parse(sourceBytes);
     assert.ok(examples.examples.every(example => !Object.hasOwn(example, 'system')),
         'system qualification requires a baseline example set without system turns');
-    const template = realpathSync(run.input('STER_TEST_CHAT_CONFIG'));
+    const template = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_CHAT_CONFIG`));
     const templateBytes = readFileSync(template);
     copyFileSync(template, join(chatModel, 'tokenizer_config.json'));
     run.report.inputs.push({ path: source, sha256: digest(sourceBytes) }, { path: template, sha256: digest(templateBytes) });
-    const system = run.input('STER_TEST_SYSTEM_PROMPT');
+    const system = run.input(`${ENVIRONMENT_PREFIX}TEST_SYSTEM_PROMPT`);
     const served = join(run.fixture, 'served.json');
     const blank = join(run.fixture, 'blank.json');
     writeFileSync(served, JSON.stringify({ ...examples, examples: examples.examples.map(example => ({ ...example, system })) }));
@@ -26,8 +27,8 @@ await qualify('tuning/system', async run => {
         Object.fromEntries(['config.json', 'tokenizer.json', 'model.safetensors']
             .map(file => [file, digest(readFileSync(join(model, file)))]))]));
     const scoring = {
-        maxSequence: nativeInteger(run.input('STER_TEST_MAX_SEQUENCE')),
-        batchSize: nativeInteger(run.input('STER_TEST_BATCH_SIZE')),
+        maxSequence: nativeInteger(run.input(`${ENVIRONMENT_PREFIX}TEST_MAX_SEQUENCE`)),
+        batchSize: nativeInteger(run.input(`${ENVIRONMENT_PREFIX}TEST_BATCH_SIZE`)),
         device: 'cpu', precision: 'f32', chatTemplate: 'auto',
     };
     async function evaluate(model, path) {

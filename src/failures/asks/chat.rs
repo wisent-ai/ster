@@ -101,9 +101,9 @@ pub static RENDER_FAILED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "rendering {count} turn(s) through the chat template",
-    cause: "the template failed to render them: it calls a method or function, or reads a value, that Ster's renderer does not provide",
+    cause: concat!("the template failed to render them: it calls a method or function, or reads a value, that ", crate::own_name!(), "'s renderer does not provide"),
     observed: "roles: {roles}; error kind {kind} at line {line}; the engine answered: {error}",
-    remedy: "report the checkpoint at https://github.com/wisent-ai/ster/issues so the renderer learns what its template calls, and meanwhile run with --chat-template off",
+    remedy: concat!("report the checkpoint at https://github.com/", crate::own_owner_repository!(), "/issues so the renderer learns what its template calls, and meanwhile run with --chat-template off"),
     test: "tests/chat/template.sh::a_template_calling_an_unknown_method_is_refused",
 };
 
@@ -117,6 +117,30 @@ pub static BOUNDARY_ABSENT: Cause = Cause {
     observed: "the prompt renders to {head} bytes and the conversation with the completion to {full}; they agree on the first {agreed}, and what follows (\"{after}\") does not hold the completion (\"{completion}\"), trimmed or not",
     remedy: "train with --chat-template off, or use the checkpoint's own template",
     test: "tests/chat/template.sh::a_template_that_rewrites_the_prompt_is_refused",
+};
+
+pub static TURNS_UNSTABLE: Cause = Cause {
+    id: "turns-unstable",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "cutting a conversation into its assistant turns",
+    cause: "the template renders assistant turn {turn} differently once later turns follow it, so its tokens cannot be cut out of the whole conversation",
+    observed: "the conversation closed after turn {turn} renders to {closed} bytes and the whole conversation to {full}; they agree on the first {agreed}",
+    remedy: "write each assistant turn as its own example, its earlier turns as they render after it, or train with --chat-template off",
+    test: "tests/chat/template.sh::a_template_that_rewrites_earlier_turns_is_refused",
+};
+
+pub static REASONING_LOSS_UNKNOWN: Cause = Cause {
+    id: "reasoning-loss-unknown",
+    code: Code::Config,
+    usage: true,
+    exit: None,
+    failed: "reading the reasoning loss",
+    cause: "unknown reasoning loss {value}; expected keep or mask",
+    observed: "--reasoning-loss {value}",
+    remedy: "give --reasoning-loss keep or mask",
+    test: "tests/chat/template.sh::an_unknown_reasoning_loss_is_refused",
 };
 
 /// A checkpoint's chat template, read, compiled and rendered.
@@ -137,6 +161,8 @@ pub static TEMPLATE: Operation = Operation {
         &RENDER_REFUSED,
         &RENDER_FAILED,
         &BOUNDARY_ABSENT,
+        &TURNS_UNSTABLE,
+        &REASONING_LOSS_UNKNOWN,
     ],
 };
 

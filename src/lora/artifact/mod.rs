@@ -10,11 +10,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use candle_core::{Device, Tensor};
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use tensory::{Device, Tensor};
+use dane::{FromData, ToData};
 
-use super::Target;
+use super::{Target, VisionTraining};
 use crate::failures::{
     file,
     lora::artifact::{ADAPTER_MISSING, SIDECAR_FORM, SIDECAR_MISSING, STEERING_GIVEN},
@@ -46,8 +46,8 @@ pub const REWARD_HEAD_TENSOR: &str = "reward.head";
 /// The field defaults to [`Kind::Adapter`] so that every sidecar written
 /// before it existed still loads and still means what it meant. It is
 /// additive, which is why the schema version does not move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ToData, FromData)]
+#[data(rename_all = "snake_case")]
 pub enum Kind {
     #[default]
     Adapter,
@@ -70,25 +70,54 @@ impl Kind {
 /// beside it, exactly as [`crate::artifact::SteeringArtifact`] carries identity.
 /// Splitting them is what lets Ster refuse an adapter trained against a
 /// different model before a single tensor is loaded.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, ToData, FromData)]
 pub struct Artifact {
     pub schema_version: u32,
     pub product: String,
-    #[serde(default)]
+    #[data(default)]
     pub kind: Kind,
     pub model: String,
     pub model_revision: Option<String>,
     pub rank: usize,
     pub alpha: f64,
+    /// Whether the update was scaled by `alpha / sqrt(rank)` (rank-stabilized
+    /// LoRA) rather than `alpha / rank`. Absent in every sidecar written
+    /// before it, which reads as false; additive, so the schema version holds.
+    #[data(default, skip_serializing_if = "unset")]
+    pub rank_stabilized: bool,
+    /// Whether every adapter is weight-decomposed (DoRA) and carries a
+    /// magnitude vector `{site}.magnitude` beside its factors. Absent in
+    /// every sidecar written before it, which reads as false; additive.
+    #[data(default, skip_serializing_if = "unset")]
+    pub decomposed: bool,
     pub targets: Vec<Target>,
     pub layers: Vec<usize>,
     pub hidden_size: usize,
-    pub train: serde_json::Value,
-    #[serde(skip)]
+    pub train: dane::Value,
+    /// The image path the run adapted (`--train-vision`), absent when it
+    /// adapted the decoder alone. Additive, so the schema version holds.
+    #[data(default, skip_serializing_if = "Option::is_none")]
+    pub vision: Option<VisionTraining>,
+    /// Every vision module carrying a pair `{module}.a`, `{module}.b`.
+    #[data(default, skip_serializing_if = "Vec::is_empty")]
+    pub vision_modules: Vec<String>,
+    #[data(skip)]
     pub tensors: BTreeMap<String, Tensor>,
 }
 
+/// Whether a variant flag is off, which a sidecar then leaves unsaid so a
+/// plain adapter's sidecar reads as it always has.
+fn unset(flag: &bool) -> bool {
+    !*flag
+}
+
 impl Artifact {
+    /// The constant the low-rank product is multiplied by, as the run that
+    /// trained it scaled it.
+    pub fn scale(&self) -> f64 {
+        super::scale(self.alpha, self.rank, self.rank_stabilized)
+    }
+
     /// The sidecar that sits beside the safetensors file.
     ///
     /// The extension is replaced rather than appended, so `x.lora.safetensors`
@@ -115,7 +144,7 @@ impl Artifact {
             .iter()
             .map(|(name, tensor)| (name.clone(), tensor.clone()))
             .collect();
-        candle_core::safetensors::save(&tensors, path).map_err(|error| {
+        tensory::safetensors::save(&tensors, path).map_err(|error| {
             let left = "the weights file may hold part of the adapter, and no sidecar was written";
             file::tensors::write_refusal(WEIGHTS, path, left, &error)
         })?;
@@ -168,9 +197,9 @@ impl Artifact {
                 &[("path", &shown), ("sidecar", &sidecar_shown)],
             ));
         }
-        let mut value: Self = serde_json::from_slice(&bytes)
+        let mut value: Self = dane::from_slice(&bytes)
             .map_err(|error| file::json::refusal(SIDECAR, SIDECAR_FORM, &sidecar, &error))?;
-        let tensors = candle_core::safetensors::load(path, device)
+        let tensors = tensory::safetensors::load(path, device)
             .map_err(|error| file::tensors::read_refusal(WEIGHTS, path, &error))?;
         value.tensors = tensors.into_iter().collect();
         value.validate().map_err(|error| {

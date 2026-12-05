@@ -6,7 +6,7 @@ mod laid;
 mod modules;
 mod sliced;
 
-use candle_nn::{Linear, VarBuilder};
+use neurony::{Linear, VarBuilder};
 
 use crate::model::{ExpertLayout, MixtureOfExperts};
 
@@ -18,7 +18,7 @@ pub(super) fn stored(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     match spec.layout {
         ExpertLayout::Mixtral | ExpertLayout::Lfm2 => modules::mixtral(builder, hidden, spec),
         ExpertLayout::Qwen

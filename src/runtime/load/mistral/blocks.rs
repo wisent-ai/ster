@@ -3,8 +3,10 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::{Map, Value};
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::keys::{mistyped, within, within_or};
 
@@ -59,7 +61,7 @@ pub(super) fn sliding_window(config: &mut Map<String, Value>, path: &Path) -> Re
                 refused!(
                     Unimplemented,
                     ["sliding_window" => Value::Array(pattern.clone())],
-                    "{} lists more than one sliding window; Ster gives every windowed layer one",
+                    "{} lists more than one sliding window; {NAME} gives every windowed layer one",
                     path.display()
                 );
             }

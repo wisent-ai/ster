@@ -17,7 +17,7 @@ pub mod output;
 
 /// The refusal of reading `path`, the fixture's `role` (`declaration`,
 /// `config`, `tokenizer`), when the system answered `error`.
-pub fn read_refusal(role: &str, path: &Path, error: &std::io::Error) -> anyhow::Error {
+pub fn read_refusal(role: &str, path: &Path, error: &std::io::Error) -> wisent_errors::Fault {
     let cause = if error.kind() == std::io::ErrorKind::NotFound {
         &declaration::INPUT_MISSING
     } else {
@@ -37,9 +37,9 @@ pub fn read_refusal(role: &str, path: &Path, error: &std::io::Error) -> anyhow::
 
 /// The refusal of the fixture's `role` at `path`, which the JSON reader
 /// stopped reading with `error`: not JSON, or of another shape.
-pub fn json_refusal(role: &str, path: &Path, error: &serde_json::Error) -> anyhow::Error {
+pub fn json_refusal(role: &str, path: &Path, error: &dane::Error) -> wisent_errors::Fault {
     let cause = match error.classify() {
-        serde_json::error::Category::Syntax | serde_json::error::Category::Eof => {
+        dane::error::Category::Syntax | dane::error::Category::Eof => {
             &declaration::INPUT_NOT_JSON
         }
         _ => &declaration::INPUT_SHAPE,
@@ -59,7 +59,7 @@ pub fn json_refusal(role: &str, path: &Path, error: &serde_json::Error) -> anyho
 /// Creating a checkpoint from a fixture declaration.
 pub static FIXTURE: Operation = Operation {
     id: "ster.model.fixture",
-    entries: &["ster model fixture create", "ster request model/fixture/create"],
+    entries: &[concat!(crate::own_program!(), " model fixture create"), concat!(crate::own_program!(), " request model/fixture/create")],
     uses: &[&super::tokenizer::DECLARATION, &super::model::weights::LOAD, &super::file::FILE],
     summary: "read a fixture declaration, its Llama config and tokenizer, check what they declare, write config.json, tokenizer.json and model.safetensors to a new directory, and verify the checkpoint by loading it and forwarding the declared prompt",
     docs: DOCS,

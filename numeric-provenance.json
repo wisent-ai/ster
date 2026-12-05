@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "numbers": [
+    {
+      "path": "src/tune/objective/grpo/loss/options.rs",
+      "match": "UNMOVED",
+      "source": "https://arxiv.org/abs/1707.06347 (Schulman et al., Proximal Policy Optimization Algorithms, Eq. 7): the importance ratio pi_theta / pi_old of a policy that has not moved since it sampled is one, the centre PPO clips the ratio around, clip(r, 1 - epsilon, 1 + epsilon), with DAPO's separate lower and upper epsilon (https://arxiv.org/abs/2503.14476, Eq. 10)"
+    },
+    {
+      "path": "src/cert/mod.rs",
+      "match": "PROJECTION_EPS",
+      "source": "https://github.com/wisent-ai/compliance-cli/blob/main/src/ai/receipt/mod.rs (wisent.inference-receipt.v1): the 1e-5 projection rounding tolerance defined by the receipt verifier alongside IEEE 754-2019 binary64 accumulation (https://ieeexplore.ieee.org/document/8766229)"
+    },
+    {
+      "path": "src/cert/mod.rs",
+      "match": "SHA256_HEX_DIGITS",
+      "source": "https://csrc.nist.gov/pubs/fips/180-4/upd1/final: a SHA-256 digest is 256 bits, written four bits a hexadecimal digit"
+    },
+    {
+      "path": "src/cert/verify/mod.rs",
+      "match": "DATE_TIME_PREFIX",
+      "source": "https://www.rfc-editor.org/rfc/rfc3339#section-5.6: full-date \"T\" partial-time up to time-second, YYYY-MM-DDTHH:MM:SS, is nineteen characters"
+    },
+    {
+      "path": "src/model/vision/preprocess/mod.rs",
+      "match": "RGB",
+      "source": "a unit: an RGB pixel holds three samples, red, green and blue"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "PILLOW_BILINEAR",
+      "source": "https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.Resampling: Image.Resampling.BILINEAR is 2, the number preprocessor_config.json's resample states"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "PILLOW_BICUBIC",
+      "source": "https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.Resampling: Image.Resampling.BICUBIC is 3, the number preprocessor_config.json's resample states"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "PRECISION_BITS",
+      "source": "https://github.com/python-pillow/Pillow/blob/main/src/libImaging/Resample.c: PRECISION_BITS is 32 - 8 - 2, so a sum of 8-bit samples times fixed-point weights fits 32 bits"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "BICUBIC_A",
+      "source": "https://github.com/python-pillow/Pillow/blob/main/src/libImaging/Resample.c: bicubic_filter's a is -0.5"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "BILINEAR_SUPPORT",
+      "source": "https://github.com/python-pillow/Pillow/blob/main/src/libImaging/Resample.c: the BILINEAR filter's support is 1.0"
+    },
+    {
+      "path": "src/model/vision/preprocess/resample.rs",
+      "match": "BICUBIC_SUPPORT",
+      "source": "https://github.com/python-pillow/Pillow/blob/main/src/libImaging/Resample.c: the BICUBIC filter's support is 2.0"
+    },
+    {
+      "path": "src/representation/estimator.rs",
+      "match": "PCA_ITERATIONS",
+      "source": "https://github.com/wisent-ai/ster/blob/60cf912a8034b974d3762ffbb8aa5a631108f82b/src/representation.rs#L63: the power iterations every release before --pca-iterations fitted PCA directions with, kept as its default so a run that names no flag fits as those releases did"
+    },
+    {
+      "path": "src/representation/estimator.rs",
+      "match": "LOGISTIC_STEPS",
+      "source": "https://github.com/wisent-ai/ster/blob/60cf912a8034b974d3762ffbb8aa5a631108f82b/src/representation.rs#L64: the gradient steps every release before --logistic-steps fitted logistic directions with, kept as its default"
+    },
+    {
+      "path": "src/representation/estimator.rs",
+      "match": "LOGISTIC_LEARNING_RATE",
+      "source": "https://github.com/wisent-ai/ster/blob/60cf912a8034b974d3762ffbb8aa5a631108f82b/src/representation.rs#L64: the learning rate every release before its flag fitted logistic directions with, kept as its default"
+    },
+    {
+      "path": "src/representation/estimator.rs",
+      "match": "LOGISTIC_L2",
+      "source": "https://github.com/wisent-ai/ster/blob/60cf912a8034b974d3762ffbb8aa5a631108f82b/src/representation.rs#L64: the L2 penalty every release before its flag fitted logistic directions with, kept as its default"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "OK",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-200-ok"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "BAD_REQUEST",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-400-bad-request"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "UNAUTHORIZED",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-401-unauthorized"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "FORBIDDEN",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-403-forbidden"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "NOT_FOUND",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-404-not-found"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "CONFLICT",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-409-conflict"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "TOO_LARGE",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-413-content-too-large"
+    },
+    {
+      "path": "src/serve/http/mod.rs",
+      "match": "SERVER_ERROR",
+      "source": "https://www.rfc-editor.org/rfc/rfc9110.html#name-500-internal-server-error"
+    },
+    {
+      "path": "src/serve/openai.rs",
+      "match": "CHAT_TOP_LOGPROBS",
+      "source": "https://platform.openai.com/docs/api-reference/chat/create#chat-create-top_logprobs: top_logprobs is an integer between 0 and 20"
+    },
+    {
+      "path": "src/serve/openai.rs",
+      "match": "TEXT_LOGPROBS",
+      "source": "https://platform.openai.com/docs/api-reference/completions/create#completions-create-logprobs: the maximum value for logprobs is 5"
+    },
+    {
+      "path": "src/serve/openai/fields.rs",
+      "match": "BIAS_BOUND",
+      "source": "https://platform.openai.com/docs/api-reference/chat/create#chat-create-logit_bias: values between -100 and 100"
+    },
+    {
+      "path": "src/artifact/mod.rs",
+      "match": "ARTIFACT_SCHEMA_VERSION",
+      "source": "a unit: 1, the version this format is numbered with, counted from one, one more at each change of its shape"
+    },
+    {
+      "path": "src/lora/artifact/mod.rs",
+      "match": "ARTIFACT_SCHEMA_VERSION",
+      "source": "a unit: 1, the version this format is numbered with, counted from one, one more at each change of its shape"
+    },
+    {
+      "path": "src/model/attention/positions/indexer.rs",
+      "match": "KEY_NORM_EPS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/modeling_deepseek_v32.py: DeepseekV32Indexer's key norm, nn.LayerNorm(self.head_dim, eps=1e-6)"
+    },
+    {
+      "path": "src/model/cache/rotary.rs",
+      "match": "YARN_RAMP_WIDENING",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/modeling_rope_utils.py: Transformers widens an empty YaRN band by 0.001 so its linear ramp does not divide by zero"
+    },
+    {
+      "path": "src/model/layer/experts/expert.rs",
+      "match": "GPT_OSS_GATE_SHARPNESS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/gpt_oss/modeling_gpt_oss.py: GPT-OSS's gate is g * sigmoid(1.702 * g)"
+    },
+    {
+      "path": "src/model/layer/mixing/altup.rs",
+      "match": "MAGNITUDE_FLOOR",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/gemma3n/modeling_gemma3n.py: Gemma3nTextModel's epsilon_tensor, 1e-5"
+    },
+    {
+      "path": "src/model/layer/recurrent/delta/mod.rs",
+      "match": "L2_NORM_EPS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen3_next/modeling_qwen3_next.py: l2norm(..., eps=1e-6), as https://github.com/huggingface/transformers/blob/main/src/transformers/models/kimi_linear/modeling_kimi_linear.py has it too"
+    },
+    {
+      "path": "src/model/layer/recurrent/delta/mod.rs",
+      "match": "OLMO_HYBRID_NORM_EPS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/olmo_hybrid/modeling_olmo_hybrid.py: OlmoHybridRMSNormGated(self.head_v_dim, eps=1e-5)"
+    },
+    {
+      "path": "src/model/layer/recurrent/lightning.rs",
+      "match": "SLOPE_EXPONENT_SPAN",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/minimax/modeling_minimax.py: get_slope_rate's base, 1 / (2 ** (8 / num_attention_heads))"
+    },
+    {
+      "path": "src/model/layer/recurrent/lightning.rs",
+      "match": "SLOPE_FACTOR_OFFSET",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/minimax/modeling_minimax.py: get_slope_rate adds 1e-5 so the last layer's slope stays above zero"
+    },
+    {
+      "path": "src/model/layer/recurrent/lightning.rs",
+      "match": "MINIMAX_NORM_EPS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/minimax/modeling_minimax.py: MiniMaxRMSNorm's default eps, 1e-6"
+    },
+    {
+      "path": "src/runtime/load/family/classic/gpt.rs",
+      "match": "OPT_POSITION_OFFSET",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/opt/modeling_opt.py: OPTLearnedPositionalEmbedding's offset of 2"
+    },
+    {
+      "path": "src/runtime/load/family/classic/loops.rs",
+      "match": "LOOP_CODER_LOOPS",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/iquest_loopcoder.py: getattr(config, \"loop_num\", 2)"
+    },
+    {
+      "path": "src/runtime/load/family/classic/loops.rs",
+      "match": "LOOP_CODER_WINDOW",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/iquest_loopcoder.py: getattr(config, \"loop_window_size\", 64)"
+    },
+    {
+      "path": "src/runtime/load/family/classic/loops.rs",
+      "match": "DECI_WIDTH_MULTIPLE",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/nemotron_nas.py: _find_multiple(intermediate_size, 256)"
+    },
+    {
+      "path": "src/runtime/load/family/custom/llama4.rs",
+      "match": "LLAMA4_NOPE_INTERVAL",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/llama4/configuration_llama4.py: Llama4TextConfig's no_rope_layer_interval=4"
+    },
+    {
+      "path": "src/runtime/load/family/custom/llama4.rs",
+      "match": "LLAMA4_ATTENTION_SCALE",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/llama4/configuration_llama4.py: Llama4TextConfig's attn_scale default, 0.1"
+    },
+    {
+      "path": "src/runtime/load/family/custom/llama4.rs",
+      "match": "LLAMA4_FLOOR_SCALE",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/llama4/configuration_llama4.py: Llama4TextConfig's floor_scale default, 8192"
+    },
+    {
+      "path": "src/runtime/load/family/dense/llama.rs",
+      "match": "SPARSE_MIXER_EXPERTS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/phimoe/modeling_phimoe.py: sparsemixer runs two selection rounds"
+    },
+    {
+      "path": "src/runtime/load/family/dense/olmo.rs",
+      "match": "OLMO_HYBRID_FULL_EVERY",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/olmo_hybrid/configuration_olmo_hybrid.py: OlmoHybridConfig's default layout attends where i % 4 == 3"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "INDEX_TOP_K",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/configuration_deepseek_v32.py: DeepseekV32Config's index_topk, 2048"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "INDEX_HEAD_DIM",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/configuration_deepseek_v32.py: DeepseekV32Config's index_head_dim, 128"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "DEEPSEEK_INDEX_HEADS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/configuration_deepseek_v32.py: DeepseekV32Config's index_n_heads, 64"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "GLM_INDEX_HEADS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/glm_moe_dsa/configuration_glm_moe_dsa.py: GlmMoeDsaConfig narrows index_n_heads to 32"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "INDEX_FREQUENCY",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/configuration_deepseek_v32.py: index_topk_freq, 1"
+    },
+    {
+      "path": "src/runtime/load/family/experts/index.rs",
+      "match": "INDEX_SKIP_OFFSET",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v32/configuration_deepseek_v32.py: index_skip_topk_offset, 2"
+    },
+    {
+      "path": "src/runtime/load/family/gemma/gemma.rs",
+      "match": "RNJ1_CHUNK_LOOKBACK",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/rnj1.py: chunk_lookback = 1 if self.is_chunked"
+    },
+    {
+      "path": "src/runtime/load/family/keys/glm.rs",
+      "match": "CHATGLM_ROTARY_SHARE",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/chatglm.py: \"partial_rotary_factor\": 0.5"
+    },
+    {
+      "path": "src/runtime/load/family/keys/mod.rs",
+      "match": "OLMO_NORM_EPS",
+      "source": "https://docs.pytorch.org/docs/stable/generated/torch.nn.LayerNorm.html: LayerNorm's default eps, 1e-5"
+    },
+    {
+      "path": "src/runtime/load/family/keys/mod.rs",
+      "match": "GPT_INNER_PER_HIDDEN",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/gpt2/modeling_gpt2.py: the feed-forward is 4 * hidden_size when n_inner is not given"
+    },
+    {
+      "path": "src/runtime/load/family/latent/v4.rs",
+      "match": "DEEPSEEK_V4_SPARSE_RATE",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v4/configuration_deepseek_v4.py: _COMPRESS_RATIO_TO_LAYER_TYPE's sparse compress ratio, 4"
+    },
+    {
+      "path": "src/runtime/load/family/latent/v4.rs",
+      "match": "DEEPSEEK_V4_HEAVY_RATE",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v4/configuration_deepseek_v4.py: _COMPRESS_RATIO_TO_LAYER_TYPE's heavy compress ratio, 128"
+    },
+    {
+      "path": "src/runtime/load/family/latent/v4.rs",
+      "match": "DEEPSEEK_V4_HASH_LAYERS",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/deepseek_v4/configuration_deepseek_v4.py: DeepseekV4Config.default_num_hash_layers, 3"
+    },
+    {
+      "path": "src/runtime/load/family/linear/kda.rs",
+      "match": "KDA_LOWER_BOUND",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/bailing_moe_v3.py: getattr(config, \"kda_lower_bound\", -5.0)"
+    },
+    {
+      "path": "src/runtime/load/family/rope/mod.rs",
+      "match": "DEFAULT_ROPE_THETA",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/llama/configuration_llama.py: LlamaConfig's rope_theta default, 10000.0"
+    },
+    {
+      "path": "src/runtime/load/family/rope/scaling.rs",
+      "match": "YARN_BETA_FAST",
+      "source": "https://arxiv.org/abs/2309.00071: YaRN's beta_fast, 32, as https://github.com/huggingface/transformers/blob/main/src/transformers/modeling_rope_utils.py defaults it"
+    },
+    {
+      "path": "src/runtime/load/family/rope/scaling.rs",
+      "match": "YARN_BETA_SLOW",
+      "source": "https://arxiv.org/abs/2309.00071: YaRN's beta_slow, 1, as https://github.com/huggingface/transformers/blob/main/src/transformers/modeling_rope_utils.py defaults it"
+    },
+    {
+      "path": "src/runtime/load/family/rope/scaling.rs",
+      "match": "YARN_SLOPE",
+      "source": "https://arxiv.org/abs/2309.00071: YaRN's attention temperature, 0.1 * ln(s) + 1, as get_mscale in https://github.com/huggingface/transformers/blob/main/src/transformers/modeling_rope_utils.py computes it"
+    },
+    {
+      "path": "src/runtime/load/family/state/mamba.rs",
+      "match": "MAMBA_WIDTH_PER_STEP_RANK",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/mamba/configuration_mamba.py: time_step_rank \"auto\" is math.ceil(hidden_size / 16)"
+    },
+    {
+      "path": "src/runtime/load/family/keys/aliases.rs",
+      "match": "SWIGLU_SHARE",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/lfm2/modeling_lfm2.py: with block_auto_adjust_ff_dim the feed-forward is int(2 * ff_dim / 3)"
+    },
+    {
+      "path": "src/runtime/load/mistral/blocks.rs",
+      "match": "UNSCALED_ATTENTION",
+      "source": "a unit: one, the attention factor that scales nothing"
+    },
+    {
+      "path": "src/inference/locate.rs",
+      "match": "FIRST_LINE",
+      "source": "https://github.com/torvalds/linux/blob/master/include/uapi/linux/binfmts.h: BINPRM_BUF_SIZE, 256, how much of a script's first line Linux reads to start its interpreter"
+    },
+    {
+      "path": "src/decide/pipeline/benchmark.rs",
+      "match": "MILLISECONDS",
+      "source": "https://www.bipm.org/en/publications/si-brochure: the SI prefix milli, 10^-3"
+    },
+    {
+      "path": "src/decide/answer.rs",
+      "match": "CERTAIN",
+      "source": "a unit: one, the whole of a probability's mass"
+    },
+    {
+      "path": "src/decide/answer.rs",
+      "match": "GENERATED_TOKENS",
+      "source": "a unit: zero, the count of tokens a decision generates, since it generates none"
+    },
+    {
+      "path": "src/decide/calibration.rs",
+      "match": "RAW_TEMPERATURE",
+      "source": "a unit: one, the temperature that divides logits by one, leaving them as the model produced them"
+    },
+    {
+      "path": "src/runtime/load/family/dense/granite.rs",
+      "match": "GRANITE_SWA_FULL_EVERY",
+      "source": "https://github.com/huggingface/transformers/blob/main/src/transformers/models/granite_swa/configuration_granite_swa.py: GraniteSWAConfig's default layout, \"full_attention\" if i % 4 == 0"
+    },
+    {
+      "path": "src/runtime/load/family/gemma/plamo.rs",
+      "match": "PLAMO3_POST_MIXER_NORM_OFFSET",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/plamo3.py: the post-mixer norm's weight loader, rms_norm_weight_loader(offset=1.0 / 5)"
+    },
+    {
+      "path": "src/runtime/load/family/gemma/plamo.rs",
+      "match": "PLAMO3_POST_MLP_NORM_OFFSET",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/plamo3.py: the post-MLP norm's weight loader, rms_norm_weight_loader(offset=1.0 / (5**1.5))"
+    },
+    {
+      "path": "src/runtime/load/family/gemma/plamo.rs",
+      "match": "PLAMO3_YARN_BETA_FAST",
+      "source": "https://huggingface.co/pfnet/plamo-3-translate-8b/blob/main/modeling_plamo.py: Plamo3Config's full_attention rope_parameters, \"beta_fast\": 32.0"
+    },
+    {
+      "path": "src/runtime/load/family/gemma/plamo.rs",
+      "match": "PLAMO3_YARN_BETA_SLOW",
+      "source": "https://huggingface.co/pfnet/plamo-3-translate-8b/blob/main/modeling_plamo.py: Plamo3Config's full_attention rope_parameters, \"beta_slow\": 1.0"
+    },
+    {
+      "path": "src/runtime/load/family/latent/sarvam.rs",
+      "match": "SARVAM_ROUTED_SCALE",
+      "source": "https://huggingface.co/sarvamai/sarvam-105b/blob/main/sarvam.py: getattr(config, \"routed_scaling_factor\", 2.5)"
+    },
+    {
+      "path": "src/runtime/load/family/rope/scaling.rs",
+      "match": "TELECHAT3_YARN_SLOPE",
+      "source": "https://huggingface.co/Tele-AI/TeleChat3-36B-Thinking/blob/main/modeling_telechat3.py: get_mscale returns 0.07 * mscale * math.log(scale) + 1.0"
+    },
+    {
+      "path": "src/runtime/load/family/sparse/longcat.rs",
+      "match": "LONGCAT_NGRAM_EOS",
+      "source": "https://huggingface.co/meituan-longcat/LongCat-Flash-Lite/blob/main/configuration_longcat_ngram.py: the n-gram config's eos_token_id=2"
+    },
+    {
+      "path": "src/runtime/load/mistral/blocks.rs",
+      "match": "MISTRAL_YARN_MSCALE_ALL_DIM",
+      "source": "https://github.com/vllm-project/vllm/blob/main/vllm/transformers_utils/configs/mistral.py: _remap_mistral_yarn_args sets \"mscale_all_dim\": 1 on every Mistral YaRN rotation"
+    }
+  ]
+}

@@ -6,10 +6,10 @@ mod fused;
 mod parts;
 mod qkv;
 
-use candle_nn::VarBuilder;
-use candle_transformers::models::llama::Config;
+use neurony::VarBuilder;
+use transformatory::models::llama::Config;
 
-use crate::lora::{Adapters, Target};
+use crate::lora::{Adapters, Site, Target};
 
 use super::super::{
     Activation, Architecture, NormKind, Positions,
@@ -98,7 +98,7 @@ impl Attention {
         architecture: &Architecture,
         layer: usize,
         adapters: &Adapters,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         Self::load_reading(
             layer_builder,
             config,
@@ -119,7 +119,7 @@ impl Attention {
         layer: usize,
         adapters: &Adapters,
         input: usize,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let names = architecture.names;
         let builder = layer_builder.pp(names.attention);
         let window = architecture.window(layer);
@@ -160,6 +160,9 @@ impl Attention {
                 experts,
                 Activation::Silu,
                 layer,
+                // Value experts carry no adapter: an expert target adapts the
+                // feed-forward's experts.
+                &Adapters::default(),
             )?),
             _ => None,
         };
@@ -180,10 +183,10 @@ impl Attention {
                 conv1d,
                 layer_builder.pp(names.output),
             )?,
-            query_adapter: adapters.get(layer, Target::Query).cloned(),
-            key_adapter: adapters.get(layer, Target::Key).cloned(),
-            value_adapter: adapters.get(layer, Target::Value).cloned(),
-            output_adapter: adapters.get(layer, Target::Output).cloned(),
+            query_adapter: Site::at(adapters, layer, Target::Query),
+            key_adapter: Site::at(adapters, layer, Target::Key),
+            value_adapter: Site::at(adapters, layer, Target::Value),
+            output_adapter: Site::at(adapters, layer, Target::Output),
             query_norm,
             key_norm,
             query_key_norm: architecture.query_key_norm,

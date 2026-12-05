@@ -7,16 +7,17 @@ has its own page beside this one.
 
 ```text
 ster decide --model <MODEL> --request <REQUEST>
-            [--revision <REVISION>] [--device cpu] [--chat-template auto|off]
-            [--precision f32|f16|bf16] [--permutations 0]
+            [--revision <REVISION>] [--device cpu|metal|cuda|cuda:N]
+            [--chat-template auto|off] [--precision f32|f16|bf16] [--permutations 0]
             [--calibration <CALIBRATION>] [--output <OUTPUT>] [--explain]
+            [--vector <ARTIFACT> --strength <S>]...
 ```
 
 It prints a pretty JSON document on stdout and is also the operation
-`ster request decide`, whose JSON body on stdin carries every flag above as a
-camelCase field, with the request document itself inline under `request`
-rather than as a path, because the desktop composes it
-([desktop requests](desktop-requests.md)).
+`ster request decide`, whose JSON body on stdin carries every flag above but
+`--vector` and `--strength` as a camelCase field, with the request document
+itself inline under `request` rather than as a path, because the desktop
+composes it ([desktop requests](desktop-requests.md)).
 
 ## What a decision is
 
@@ -185,6 +186,30 @@ gives `returns` 0.78 in the order where it wears `B`, and 0.11 and 0.08 in the
 other two; the averaged answer is 0.34 / 0.32 / 0.34 with confidence 0.0002,
 which is the honest result for a model that has not read the message.
 
+## Steered decisions
+
+`--vector <ARTIFACT> --strength <S>`, repeated as `ster generate` takes it,
+reads every question with the steering artifacts added to the residual
+stream: at each layer any artifact carries, the sum of each vector times its
+strength is added at every position the model reads — the shared state and
+every rendering of every question — exactly as generation adds it to a
+prompt. The answer is the steered model's distribution over the same
+letters, and the response names what it was read under:
+
+```json
+"steering": [{ "vector": "calm.ster.json", "trait_name": "calm", "strength": 4.0 }]
+```
+
+An unsteered response carries no `steering` field. Every artifact is read
+before the checkpoint loads; one `--vector` without its `--strength` is
+refused (`ster.runtime.vectors.strengths-unpaired`, exit 2), and an artifact
+fitted for another model or width, a strength that is not finite and
+strengths that are all zero are refused as `ster generate` refuses them
+([errors/runtime.md](errors/runtime.md)). `ster decisions benchmark` takes
+the same flags; see [training a decision model](#training-a-decision-model).
+A calibration is fitted on the unsteered model, so a temperature applied to
+a steered read is the one the unsteered model earned.
+
 ## Refusals
 
 Every refusal is a declared cause listed with its fix and its test on
@@ -226,37 +251,7 @@ be written as `writing the decision to <path>: …`.
 
 ## Training a decision model
 
-Four commands turn labelled decisions into a measured adapter, each reading
-and writing the one labelled-decision document `ster calibrate` already reads:
-
-- `ster decisions fetch` reads rows of a Hugging Face classification dataset
-  into labelled decisions. Its configuration, split, text column and label
-  column are named by the caller; none is assumed, because a guessed column
-  trains on the wrong text in silence. A row whose text cell is null or blank, or whose
-  label is not one of the column's class names, is skipped and counted under
-  `skipped`; a text column a row lacks, a text cell that is not a string, a
-  page without `rows`, or a label column without string class names is
-  refused by name.
-- `ster decisions import` reads a JSONL file of `context`, `options` and
-  `label` rows; the question's id and wording are the caller's. A line that
-  cannot become a labelled decision is listed under `report.rejected` with
-  its `line`, its `reason` (the declared refusal, with what the line held)
-  and its `cause` of `ster.decisions.import.rows`: a line that is not JSON
-  or not an object, a missing field, a context, options or label of another
-  type, a blank context, fewer than two or more than 26 options, a blank or
-  repeated option, or a label past the options. An export whose every line
-  is refused is refused with its first refused line's cause and fix, and how
-  many lines were refused under each cause.
-- `ster decisions synthesize` writes labelled decisions with a hosted model
-  through Stado's inference alternatives from a schema — a domain and the
-  questions — one label per state by construction. `--per-option`,
-  `--retry-multiplier`,
-  `--temperature` and `--max-tokens` are required; the report records the
-  temperature and token budget the states were written with.
-- `ster decisions split` holds out a seeded fraction of examples, both
-  `--holdout` and `--seed` stated by the caller; `ster tune decide` trains
-  LoRA adapters on the training side; `ster decisions benchmark` measures the
-  base model and the adapter on the held-out side over the stated
-  `--ece-bins`.
-
-Each has its own page on the documentation site under CLI commands.
+`ster decisions fetch`, `import`, `synthesize` and `split`, `ster tune
+decide` and `ster decisions benchmark` turn labelled decisions into a
+measured adapter; how each reads and writes is in
+[training a decision model](decisions/training.md).

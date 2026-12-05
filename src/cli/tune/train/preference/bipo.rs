@@ -4,22 +4,23 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use dane::json;
 use ster::{BipoOptions, ChatChoice, DpoLoss, PairSet, Precision, Runtime, tune};
 
 use super::super::super::{ModelArgs, resolve_pairs};
 use super::super::durable::DurableArgs;
-use super::super::note_precision;
+use super::super::memory::MemoryArgs;
+use super::super::{note_optimizer, note_precision};
 
 use crate::cli::input::{self, InputCheck};
 
 /// `ster tune bipo`
-#[derive(Debug, clap::Args, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, argumenty::Arguments, dane::FromData)]
+#[data(rename_all = "camelCase")]
 pub(crate) struct BipoArgs {
     #[command(flatten)]
-    #[serde(flatten)]
+    #[data(flatten)]
     model: ModelArgs,
     /// JSON file with trait_name and contrastive pairs: the positive side is
     /// what +v makes the model prefer, the negative side what -v makes it
@@ -41,7 +42,7 @@ pub(crate) struct BipoArgs {
     /// Preference objective: dpo for the sigmoid loss, ipo for the squared
     /// error against 1/(2*beta) over length-normalized log-probabilities.
     #[arg(long, default_value = input::LOSS)]
-    #[serde(default = "input::default_loss")]
+    #[data(default = "input::default_loss")]
     loss: String,
     /// Passes over the pair set.
     #[arg(long)]
@@ -54,6 +55,11 @@ pub(crate) struct BipoArgs {
     /// Steps over which the learning rate ramps up from zero.
     #[arg(long)]
     warmup_steps: usize,
+    /// Largest L2 norm one optimizer step's whole gradient keeps; a larger
+    /// gradient is scaled down onto it before the step. Leave it out to step
+    /// every gradient unclipped.
+    #[arg(long)]
+    max_grad_norm: Option<f64>,
     /// Pairs with a side longer than this many tokens are skipped rather
     /// than truncated; a cut response is not the response that was preferred.
     #[arg(long)]
@@ -62,36 +68,40 @@ pub(crate) struct BipoArgs {
     /// model's own chat template renders, when it publishes one; off
     /// encodes raw text. Generate in the format the vector was learned in.
     #[arg(long, default_value = "auto", value_parser = ChatChoice::parse)]
-    #[serde(default = "input::default_chat_template")]
+    #[data(default = "input::default_chat_template")]
     chat_template: ChatChoice,
     /// Pairs folded into one forward pass; a pair is two rows, and every
     /// pair of one forward shares that forward's direction.
     #[arg(long)]
     batch_size: usize,
     /// Dtype the frozen base weights are mapped at: f32, f16, or bf16. The
-    /// vector and every optimizer moment stay in f32. bf16 needs --device metal.
+    /// vector and every optimizer moment stay in f32. bf16 needs --device metal or cuda.
     #[arg(long, default_value = "f32", value_parser = Precision::parse)]
-    #[serde(default = "input::default_precision")]
+    #[data(default = "input::default_precision")]
     precision: Precision,
     #[arg(long)]
     seed: u64,
     #[command(flatten)]
-    #[serde(flatten)]
+    #[data(flatten)]
     durable: DurableArgs,
+    #[command(flatten)]
+    #[data(flatten)]
+    memory: MemoryArgs,
 }
 
 impl InputCheck for BipoArgs {
-    fn check(&self) -> anyhow::Result<()> {
+    fn check(&self) -> wisent_errors::Fallible<()> {
         self.model.check()?;
         if let Some(pairs) = &self.pairs {
             input::required_path(pairs, "tune/bipo pairs")?;
         }
         input::required_path(&self.output, "tune/bipo output")?;
+        self.memory.check()?;
         self.durable.check()
     }
 }
 
-pub(in crate::cli::tune) fn bipo(args: BipoArgs) -> Result<serde_json::Value> {
+pub(in crate::cli::tune) fn bipo(args: BipoArgs) -> Result<dane::Value> {
     let BipoArgs {
         model,
         pairs,
@@ -104,12 +114,14 @@ pub(in crate::cli::tune) fn bipo(args: BipoArgs) -> Result<serde_json::Value> {
         learning_rate,
         accumulation,
         warmup_steps,
+        max_grad_norm,
         max_sequence,
         chat_template,
         batch_size,
         precision,
         seed,
         durable,
+        memory,
     } = args;
     let mut options = BipoOptions {
         layer,
@@ -121,9 +133,11 @@ pub(in crate::cli::tune) fn bipo(args: BipoArgs) -> Result<serde_json::Value> {
         accumulation,
         batch: batch_size,
         warmup_steps,
+        max_grad_norm,
         max_sequence,
         seed,
-        durable: durable.durable(),
+        // BiPO trains one steering vector; --full is not offered.
+        durable: durable.durable(false, "bi-directional preference optimization")?,
         identity: Default::default(),
     };
     // Every setting but the layer, which only the model can answer, is
@@ -146,14 +160,22 @@ pub(in crate::cli::tune) fn bipo(args: BipoArgs) -> Result<serde_json::Value> {
         model.device,
         precision,
     )?;
+    memory.apply(&mut runtime)?;
     let chat = runtime.set_chat_template(chat_template)?;
     let (artifact, report) = tune::bipo(&runtime, &pair_set, &options)?;
     let mut report = ster::json::value(&report);
     chat.annotate(&mut report)?;
     note_precision(&mut report, precision)?;
-    artifact.save(&output)?;
-    Ok(json!({
+    note_optimizer(&mut report, &options.durable);
+    let world = &options.durable.world;
+    if world.writes() {
+        artifact.save(&output)?;
+    }
+    world.finish();
+    let mut document = json!({
         "path": output.display().to_string(),
         "report": report,
-    }))
+    });
+    super::note_world(&mut document, &options.durable);
+    Ok(document)
 }

@@ -2,9 +2,9 @@
 //! each form a family keeps it: one hidden state, Gemma 3n's AltUp streams,
 //! DeepSeek-V4's hyper-connected streams, or Kimi-K3's attention residuals.
 
-use candle_core::Tensor;
-use candle_nn::{Module, VarBuilder, linear_no_bias};
-use candle_transformers::models::llama::Config;
+use tensory::Tensor;
+use neurony::{Module, VarBuilder, linear_no_bias};
+use transformatory::models::llama::Config;
 
 use crate::failures::{model::decoder::LAYER_FORM_UNBUILT, refuse_candle};
 use crate::lora::Adapters;
@@ -21,7 +21,7 @@ use super::{DecoderLayer, LayerInputs, PerLayerInput, altup};
 
 /// The refusal of `layer` asked to run a residual form, `form`, it was not
 /// built for.
-fn unbuilt(layer: usize, form: &str) -> candle_core::Error {
+fn unbuilt(layer: usize, form: &str) -> tensory::Error {
     refuse_candle(
         &LAYER_FORM_UNBUILT,
         &[("layer", &layer.to_string()), ("form", form)],
@@ -38,7 +38,7 @@ impl DecoderLayer {
         layer: usize,
         adapters: &Adapters,
         shared: Option<(&SharedBlock, &VarBuilder<'_>)>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let per_layer_input = match architecture.per_layer_input {
             Some(spec) => Some(PerLayerInput {
                 gate: linear_no_bias(
@@ -132,7 +132,7 @@ impl DecoderLayer {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let Some(depth) = &self.depth else {
             return Err(unbuilt(layer, "Kimi-K3's attention residuals"));
         };
@@ -175,7 +175,7 @@ impl DecoderLayer {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let Some((attention, feed_forward)) = &self.hyper else {
             return Err(unbuilt(layer, "DeepSeek-V4's hyper-connected streams"));
         };
@@ -211,7 +211,7 @@ impl DecoderLayer {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let output =
             self.block
                 .forward(hidden, inputs.embedded, index_pos, layer, cache, mask, mode)?;
@@ -250,7 +250,7 @@ impl DecoderLayer {
         cache: &mut Cache,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Vec<Tensor>> {
+    ) -> tensory::Result<Vec<Tensor>> {
         let Some(altup) = &self.altup else {
             return Err(unbuilt(layer, "Gemma 3n's AltUp streams"));
         };

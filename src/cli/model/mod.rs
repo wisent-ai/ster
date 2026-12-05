@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::Subcommand;
+use wisent_errors::Fallible as Result;
+use argumenty::Verbs;
 
 use super::answer;
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum ModelCommand {
     /// Create native local model fixtures from an explicit declaration.
     Fixture {
@@ -21,7 +21,7 @@ pub(super) enum ModelCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum FixtureCommand {
     /// Write and load a new untrained Llama checkpoint, then forward its verification prompt.
     Create {
@@ -34,7 +34,7 @@ pub(super) enum FixtureCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum TokenizerCommand {
     /// Write a new tokenizer document, reload it, and encode and decode the verification text.
     Create {

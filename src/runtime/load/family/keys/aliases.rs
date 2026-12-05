@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::runtime::load::family::keys::{GPT_INNER_PER_HIDDEN, OLMO_NORM_EPS};
 use crate::runtime::load::family::read::{flag, number, number_or, whole};

@@ -9,7 +9,7 @@
 
 use std::{collections::HashMap, path::PathBuf};
 
-use candle_core::safetensors::MmapedSafetensors;
+use tensory::safetensors::MmapedSafetensors;
 
 /// Transformers' `hy_v4` renames in the order it applies them: each
 /// fragment of a stored name and what it becomes.
@@ -42,7 +42,13 @@ impl StoredNames {
     /// Reads the names `weights` store, without reading a tensor; the
     /// mapping before it has already read these files, and a refusal is the
     /// caller's `safetensors-unmappable`.
-    pub(super) fn read(weights: &[PathBuf]) -> candle_core::Result<Self> {
+    pub(super) fn read(weights: &[PathBuf]) -> tensory::Result<Self> {
+        // SAFETY: the same files `BaseLoad::builder` has just mapped, under the
+        // same invariant: nothing truncates or rewrites them while mapped (a
+        // Hub blob is never written once complete, a local directory is the
+        // user's to leave alone). Only the headers' tensor names are read,
+        // and the mapping is dropped when this returns; a file cut short
+        // under it ends the process with SIGBUS.
         let files = unsafe { MmapedSafetensors::multi(weights) }?;
         let stored = files
             .tensors()

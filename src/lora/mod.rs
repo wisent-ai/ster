@@ -11,28 +11,37 @@
 //! read back from is in `artifact`. What stays here is the shape an operator
 //! asks for: which projections carry adapters, and at what rank.
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
 
 use crate::failures::{
     lora::{
-        ALPHA_UNUSABLE, LAYER_PAST, LAYERS_NONE, RANK_ZERO, TARGET_TWICE, TARGET_UNKNOWN,
-        TARGETS_NONE,
+        ALPHA_UNUSABLE, EXPERT_DECOMPOSED, LAYER_PAST, LAYERS_NONE, RANK_ZERO, TARGET_TWICE,
+        TARGET_UNKNOWN, TARGETS_NONE,
     },
     refuse,
 };
 
 mod adapter;
 mod artifact;
+pub mod served;
+mod spec;
+mod vision;
 
-pub use adapter::{Adapter, Adapters};
+pub use adapter::{Adapter, Adapters, Magnitude};
 pub use artifact::{ARTIFACT_SCHEMA_VERSION, Artifact, Kind, REWARD_HEAD_TENSOR};
+pub use served::Site;
+pub use spec::Spec;
+pub(crate) use adapter::normal_draw;
+pub use vision::{VisionSite, VisionTraining, refuse_full};
+pub(crate) use vision::sites as vision_sites;
 
 /// The widths a model's projections have, which an adapter's factors must
 /// match: the residual stream, the query projection, the attention output
 /// (narrower than the query when a head's value is narrower than its query,
-/// as in DeepSeek's latent attention), one key or value projection, and the
-/// feed-forward.
+/// as in DeepSeek's latent attention), one key or value projection, the
+/// feed-forward, and one routed expert's feed-forward on a mixture of
+/// experts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Widths {
     pub hidden: usize,
@@ -40,12 +49,15 @@ pub struct Widths {
     pub attention_output: usize,
     pub key_value: usize,
     pub intermediate: usize,
+    pub expert_intermediate: Option<usize>,
+    /// A Mamba mixer's inner width, on a state-space model.
+    pub state_inner: Option<usize>,
 }
 
 impl Widths {
     /// Projection dimensions of the shared causal decoder, including unequal head widths.
     pub(crate) fn for_decoder(
-        config: &candle_transformers::models::llama::Config,
+        config: &transformatory::models::llama::Config,
         architecture: &crate::model::Architecture,
     ) -> Self {
         Self {
@@ -54,6 +66,8 @@ impl Widths {
             attention_output: config.num_attention_heads * architecture.value_dim(),
             key_value: config.num_key_value_heads * architecture.head_dim,
             intermediate: config.intermediate_size,
+            expert_intermediate: architecture.experts.as_ref().map(|experts| experts.intermediate),
+            state_inner: architecture.state_space.as_ref().map(|state_space| state_space.inner),
         }
     }
 }
@@ -63,8 +77,8 @@ impl Widths {
 /// `Ord` is derived because [`Adapters`] keys a [`BTreeMap`] by
 /// `(layer, target)`, which is what makes adapter construction — and therefore
 /// the sequence of draws from the random initialiser — reproducible for a seed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, ToData, FromData)]
+#[data(rename_all = "snake_case")]
 pub enum Target {
     Query,
     Key,
@@ -73,11 +87,22 @@ pub enum Target {
     Gate,
     Up,
     Down,
+    /// One adapter shared by every routed expert's gate projection on a
+    /// layer of a mixture of experts.
+    ExpertGate,
+    /// One adapter shared by every routed expert's up projection.
+    ExpertUp,
+    /// One adapter shared by every routed expert's down projection.
+    ExpertDown,
+    /// A Mamba mixer's input projection (`in_proj`), on a state-space model.
+    StateIn,
+    /// A Mamba mixer's output projection (`out_proj`).
+    StateOut,
 }
 
 impl Target {
     /// Every target, in the order the refusal sentences and the CLI list them.
-    pub const ALL: [Target; 7] = [
+    pub const ALL: [Target; 12] = [
         Target::Query,
         Target::Key,
         Target::Value,
@@ -85,6 +110,11 @@ impl Target {
         Target::Gate,
         Target::Up,
         Target::Down,
+        Target::ExpertGate,
+        Target::ExpertUp,
+        Target::ExpertDown,
+        Target::StateIn,
+        Target::StateOut,
     ];
 
     /// Reads a target from operator input.
@@ -101,6 +131,11 @@ impl Target {
             "gate" | "gate_proj" => Ok(Self::Gate),
             "up" | "up_proj" => Ok(Self::Up),
             "down" | "down_proj" => Ok(Self::Down),
+            "expert_gate" | "experts.gate_proj" | "w1" => Ok(Self::ExpertGate),
+            "expert_up" | "experts.up_proj" | "w3" => Ok(Self::ExpertUp),
+            "expert_down" | "experts.down_proj" | "w2" => Ok(Self::ExpertDown),
+            "state_in" | "in_proj" => Ok(Self::StateIn),
+            "state_out" | "out_proj" => Ok(Self::StateOut),
             _ => Err(refuse(
                 &TARGET_UNKNOWN,
                 &[("target", &format!("{text:?}")), ("targets", text)],
@@ -117,7 +152,22 @@ impl Target {
             Self::Gate => "gate",
             Self::Up => "up",
             Self::Down => "down",
+            Self::ExpertGate => "expert_gate",
+            Self::ExpertUp => "expert_up",
+            Self::ExpertDown => "expert_down",
+            Self::StateIn => "state_in",
+            Self::StateOut => "state_out",
         }
+    }
+
+    /// Whether the target is shared by a layer's routed experts.
+    pub fn is_expert(self) -> bool {
+        matches!(self, Self::ExpertGate | Self::ExpertUp | Self::ExpertDown)
+    }
+
+    /// Whether the target sits on a state-space mixer.
+    pub fn is_state(self) -> bool {
+        matches!(self, Self::StateIn | Self::StateOut)
     }
 
     /// The `(outputs, inputs)` shape of the projection this target adapts.
@@ -128,12 +178,23 @@ impl Target {
     /// stream, so the adapter factors are not square and cannot be derived
     /// from `hidden` alone.
     fn widths(self, widths: Widths) -> (usize, usize) {
+        // fallback: a model without experts or state-space mixers is refused
+        // their targets before any adapter is sized
+        // (`Architecture::check_targets`); the dense feed-forward's width
+        // stands in for a width nothing reads.
+        let expert = widths.expert_intermediate.unwrap_or(widths.intermediate);
+        // fallback: as for the experts' width above.
+        let state = widths.state_inner.unwrap_or(widths.intermediate);
         match self {
             Self::Query => (widths.attention, widths.hidden),
             Self::Output => (widths.hidden, widths.attention_output),
             Self::Key | Self::Value => (widths.key_value, widths.hidden),
             Self::Gate | Self::Up => (widths.intermediate, widths.hidden),
             Self::Down => (widths.hidden, widths.intermediate),
+            Self::ExpertGate | Self::ExpertUp => (expert, widths.hidden),
+            Self::ExpertDown => (widths.hidden, expert),
+            Self::StateIn => (2 * state, widths.hidden),
+            Self::StateOut => (widths.hidden, state),
         }
     }
 
@@ -141,109 +202,23 @@ impl Target {
     /// The output projection reads the attention width instead, which a
     /// stated `head_dim` can make different.
     fn reads_hidden(self) -> bool {
-        !matches!(self, Self::Down | Self::Output)
+        !matches!(self, Self::Down | Self::Output | Self::ExpertDown | Self::StateOut)
     }
 
     /// Whether the projection writes the residual stream, so `b` is `[hidden_size, rank]`.
     /// Query writes the attention width, which need not equal the residual width.
     fn writes_hidden(self) -> bool {
-        matches!(self, Self::Output | Self::Down)
+        matches!(self, Self::Output | Self::Down | Self::ExpertDown | Self::StateOut)
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Spec {
-    pub rank: usize,
-    pub alpha: f64,
-    pub targets: Vec<Target>,
-    pub layers: Vec<usize>,
-    /// Seeds the draw that fills `A`. Two runs of the same command must produce
-    /// the same adapter, and Candle's initialiser draws from the device's own
-    /// generator, so the seed has to reach the device before the first tensor
-    /// is created rather than only shuffling the example order later.
-    pub seed: u64,
-}
-
-impl Spec {
-    /// Checks everything a spec can get wrong before a model is touched.
-    ///
-    /// An empty `layers` list is deliberately valid and means "every layer":
-    /// the CLI parses `--layers all` before it knows how many layers the model
-    /// has, so it hands the emptiness down and [`Spec::resolved`] expands it
-    /// once the count is known. An empty `targets` list has no such excuse.
-    pub fn check(&self) -> Result<()> {
-        if self.rank == 0 {
-            return Err(refuse(&RANK_ZERO, &[("rank", &self.rank.to_string())]));
-        }
-        if !self.alpha.is_finite() || self.alpha <= 0.0 {
-            return Err(refuse(&ALPHA_UNUSABLE, &[("alpha", &self.alpha.to_string())]));
-        }
-        let named: Vec<&str> = self.targets.iter().map(|target| target.name()).collect();
-        if self.targets.is_empty() {
-            return Err(refuse(&TARGETS_NONE, &[("targets", "\"\"")]));
-        }
-        for (index, target) in self.targets.iter().enumerate() {
-            if self.targets[..index].contains(target) {
-                return Err(refuse(
-                    &TARGET_TWICE,
-                    &[("target", target.name()), ("targets", &named.join(","))],
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    /// [`Self::check`], a model with at least one layer, and every layer the
-    /// spec names within the model's `layer_count`.
-    pub fn validate(&self, layer_count: usize) -> Result<()> {
-        self.check()?;
-        if layer_count == 0 {
-            return Err(refuse(&LAYERS_NONE, &[("count", "0")]));
-        }
-        if let Some(layer) = self.layers.iter().find(|layer| **layer >= layer_count) {
-            let listed: Vec<String> = self.layers.iter().map(usize::to_string).collect();
-            return Err(refuse(
-                &LAYER_PAST,
-                &[
-                    ("layer", &layer.to_string()),
-                    ("count", &layer_count.to_string()),
-                    ("last", &layer_count.saturating_sub(1).to_string()),
-                    ("layers", &listed.join(",")),
-                ],
-            ));
-        }
-        Ok(())
-    }
-
-    /// The spec with `layers` pinned to concrete indices.
-    ///
-    /// Callers that hold the layer count run this once and pass the result
-    /// everywhere, so the adapters that get built and the layer list recorded in
-    /// the artifact can never disagree. Sorting and de-duplicating also fixes the
-    /// order in which random factors are drawn, which is what makes `--seed`
-    /// mean something.
-    pub fn resolved(&self, layer_count: usize) -> Self {
-        let mut layers = if self.layers.is_empty() {
-            (0..layer_count).collect::<Vec<_>>()
-        } else {
-            self.layers.clone()
-        };
-        layers.sort_unstable();
-        layers.dedup();
-        Self {
-            rank: self.rank,
-            alpha: self.alpha,
-            targets: self.targets.clone(),
-            layers,
-            seed: self.seed,
-        }
-    }
-
-    /// The constant the low-rank product is multiplied by, `alpha / rank`.
-    ///
-    /// Dividing by the rank is what lets an operator raise the rank without also
-    /// raising the effective learning rate of the update.
-    pub fn scale(&self) -> f64 {
-        self.alpha / self.rank as f64
+/// `alpha / rank`, or `alpha / sqrt(rank)` when `rank_stabilized`: the one
+/// place an adapter's scale is computed, for a run, a loaded artifact, a
+/// merge and an export alike.
+pub fn scale(alpha: f64, rank: usize, rank_stabilized: bool) -> f64 {
+    if rank_stabilized {
+        alpha / (rank as f64).sqrt()
+    } else {
+        alpha / rank as f64
     }
 }

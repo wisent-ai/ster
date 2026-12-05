@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::{Architecture, ExpertGroups, ExpertLayout, Scoring, SharedExpert, SharedForm};
 use crate::runtime::load::family::experts::experts;
@@ -65,7 +67,7 @@ pub(in crate::runtime::load::family) fn sarvam_mla(
             Unimplemented,
             in raw,
             ["score_function"],
-            "{} declares score_function {other:?}; Ster implements sigmoid and softmax expert scores",
+            "{} declares score_function {other:?}; {NAME} implements sigmoid and softmax expert scores",
             path.display()
         ),
     };

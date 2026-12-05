@@ -26,7 +26,7 @@ impl Loader<'_> {
     /// `use_parallel_residual`) feeds one normalised input to both halves,
     /// unless the feed-forward has its own norm (GPT-NeoX); OLMo 2 has no norm
     /// before either sublayer.
-    pub(super) fn norms(&self) -> candle_core::Result<BlockNorms> {
+    pub(super) fn norms(&self) -> tensory::Result<BlockNorms> {
         let architecture = self.architecture;
         let names = architecture.names;
         let norm = |name: &str| self.norm(name);
@@ -75,7 +75,7 @@ impl Loader<'_> {
     /// (`post_norm_eps`); PLaMo 3's add their own shift for each half to the
     /// stored scale in place of the block's offset. Without the shifts the
     /// stored scale is read as it is.
-    fn output_norm(&self, name: &str, half: usize) -> candle_core::Result<Norm> {
+    fn output_norm(&self, name: &str, half: usize) -> tensory::Result<Norm> {
         let architecture = self.architecture;
         let spec = self.spec;
         let output_spec = NormSpec {
@@ -97,7 +97,7 @@ impl Loader<'_> {
 
     /// The family's attention (Inkling's relative attention, DeepSeek-V4's
     /// compressed one) and feed-forward between the norms it names.
-    pub(super) fn standard(&self) -> candle_core::Result<Block> {
+    pub(super) fn standard(&self) -> tensory::Result<Block> {
         let (config, architecture, layer) = (self.config, self.architecture, self.layer);
         let names = architecture.names;
         let norms = self.norms()?;

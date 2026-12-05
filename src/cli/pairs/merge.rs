@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::Args;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::Arguments;
+use dane::json;
 use ster::pairs;
 
-#[derive(Debug, Args)]
+#[derive(Debug, Arguments)]
 pub(super) struct MergeArgs {
     /// A pair set to merge; name two or more, in the order their pairs are
     /// written.

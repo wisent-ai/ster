@@ -24,29 +24,34 @@
 //!   too-long pair fails before the first gradient. A resumed run scores it
 //!   again, which gives the same constants.
 //!
-//! * **A pair is scored whole, not split into prompt and completion.** A
-//!   [`PairSet`] carries two complete texts and no prompt field, and it does
-//!   not need one: when the two sides share a leading prefix — which is exactly
-//!   what `ster pairs synthesize` writes, `Question: …\nAnswer: …` — that
-//!   prefix sits at the same positions in both sequences, so its
-//!   log-probability is the same expression on both sides of the margin and
-//!   cancels out of the value *and* the gradient.
+//! * **A pair with a prompt scores its answers; one without is scored
+//!   whole.** A pair that states a `prompt` is rendered as that prompt's
+//!   user turn answered by each side (prompt then side without a chat
+//!   template), and only the answer's tokens are summed, as TRL scores its
+//!   completions. A pair without one carries two complete texts: when the
+//!   two share a leading prefix — which is exactly what `ster pairs
+//!   synthesize` writes, `Question: …\nAnswer: …` — that prefix sits at the
+//!   same positions in both sequences, so its log-probability is the same
+//!   expression on both sides of the margin and cancels out of DPO's value
+//!   *and* gradient. IPO averages instead of summing, which a shared prefix
+//!   does not survive, so IPO is refused on a pair without a prompt.
 //!
 //! A run given a checkpoint directory writes its state every
 //! `--checkpoint-every` steps and `--resume` continues it exactly, as
 //! supervised fine-tuning does ([`super::super::checkpoint`]).
 
-use anyhow::Result;
-use candle_core::Tensor;
-use candle_nn::{ParamsAdamW, VarMap};
-use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use wisent_errors::Fallible as Result;
+use tensory::Tensor;
+use neurony::VarMap;
+use los::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 use super::super::{
     batch,
-    checkpoint::{Position, optimizer::AdamW},
-    encode::{encode_pairs, pair_set_label},
+    checkpoint::Position,
+    encode::{encode_pairs, image_digests, pair_set_label},
     preflight::Trainable,
-    schedule,
+    run,
+    validation::Tracker,
 };
 use crate::{artifact::PairSet, runtime::Runtime, workflow};
 
@@ -54,220 +59,16 @@ mod bipo;
 mod options;
 mod scoring;
 mod strength;
+mod training;
 
 pub use bipo::{BipoOptions, BipoReport, bipo};
-pub use options::{DpoLoss, DpoOptions, DpoReport};
-pub use strength::{StrengthCandidate, StrengthOptions, StrengthReport, strengths};
+pub use options::DpoOptions;
+pub use options::loss::{DpoLoss, LossSettings};
+pub use options::report::DpoReport;
+pub use strength::{Neutral, NeutralReport, StrengthCandidate, StrengthOptions, StrengthReport, strengths};
+pub use training::dpo;
 
-use options::{Running, SUBJECT, Totals};
+use options::SUBJECT;
+use options::report::{Running, Totals};
 use scoring::{Preference, Scored, Summary, reference_scores, step_loss};
-
-/// Trains the adapters `varmap` owns to prefer each pair's positive side.
-///
-/// `runtime` must be the one `Runtime::load_trainable` returned alongside
-/// `varmap`; the two are a pair, and passing a plain `Runtime` here would
-/// produce a run whose optimizer has no variables to step and whose reference
-/// pass is indistinguishable from its policy pass.
-pub fn dpo(
-    runtime: &Runtime,
-    varmap: &VarMap,
-    pairs: &PairSet,
-    options: &DpoOptions,
-) -> Result<DpoReport> {
-    options.check()?;
-    pairs.validate(&pair_set_label(pairs))?;
-    let Trainable {
-        spec,
-        vars: _,
-        tensors,
-        parameters,
-        limit,
-    } = options.preflight().open(runtime, varmap, &options.spec)?;
-
-    let mut encoded: Vec<Scored> = encode_pairs(runtime, pairs, limit, "train on")?
-        .into_iter()
-        .map(Scored::new)
-        .collect();
-    reference_scores(runtime, &mut encoded, options.batch)?;
-
-    let fingerprint = options.fingerprint();
-    let mut optimizer = AdamW::over(
-        varmap,
-        ParamsAdamW {
-            lr: options.learning_rate,
-            ..Default::default()
-        },
-    )?;
-    let resumed = options.durable.load(&mut optimizer, &fingerprint)?;
-    let mut running: Running = match &resumed {
-        Some(position) => position.running(SUBJECT)?,
-        None => Running::default(),
-    };
-    let mut checkpoints = Vec::new();
-
-    // A pair's two sides go through the same forward, so the width its rows
-    // are padded to is the longer of the two; grouping on that is grouping on
-    // what the padding actually costs.
-    let lengths: Vec<usize> = encoded
-        .iter()
-        .map(|scored| scored.pair.chosen.len().max(scored.pair.rejected.len()))
-        .collect();
-    let scale = batch::divisor(options.batch, options.accumulation);
-    let total_steps =
-        batch::steps_per_epoch(encoded.len(), options.batch, options.accumulation) * options.epochs;
-    let mut order: Vec<usize> = encoded.iter().enumerate().map(|(slot, _)| slot).collect();
-    let preference = Preference {
-        loss: options.loss,
-        beta: options.beta,
-    };
-
-    for (epoch, _) in std::iter::repeat_n((), options.epochs).enumerate() {
-        // Reseeded per epoch, exactly as supervised fine-tuning is; a resumed
-        // run replays the shuffles of the epochs it skips.
-        let mut rng = StdRng::seed_from_u64(options.seed + epoch as u64);
-        order.shuffle(&mut rng);
-        let plans = batch::plan(&order, &lengths, options.batch, options.accumulation);
-        let remaining = match &resumed {
-            Some(position) if position.pass > epoch => continue,
-            Some(position) if position.pass == epoch => position.remaining(&plans, SUBJECT)?,
-            _ => {
-                running.steps.clear();
-                running.epoch = Totals::default();
-                &plans[..]
-            }
-        };
-        let mut summary = Summary::from(&running.epoch);
-
-        for plan in remaining {
-            optimizer.set_learning_rate(schedule(
-                options.learning_rate,
-                optimizer.rates.len(),
-                total_steps,
-                options.warmup_steps,
-            ));
-            // `batch` pairs per forward — the chosen side then the rejected
-            // one, right-padded to a common width and masked so neither side
-            // reads the other's filler — and `accumulation` forwards per
-            // optimizer step. Each pair's loss is divided by the constant
-            // `accumulation * batch`, so a short tail steps proportionally
-            // smaller rather than as far as a full step.
-            let mut summed: Option<Tensor> = None;
-            let mut losses: Vec<f64> = Vec::with_capacity(plan.units);
-            for forward in &plan.forwards {
-                let mut take = || -> Result<()> {
-                    let rows: Vec<&[u32]> = forward
-                        .iter()
-                        .flat_map(|&slot| {
-                            [
-                                encoded[slot].pair.chosen.as_slice(),
-                                encoded[slot].pair.rejected.as_slice(),
-                            ]
-                        })
-                        .collect();
-                    let sides = rows.len() / forward.len();
-                    let read = batch::read_rows(&rows, options.batch, sides, |pass| {
-                        runtime.forward_train_rows(pass)
-                    })?;
-                    for (pair_rows, &slot) in read.chunks_exact(sides).zip(forward) {
-                        let scored = &encoded[slot];
-                        let [chosen, rejected] = pair_rows else {
-                            unreachable!("every pair is read as its two sides");
-                        };
-                        let value = step_loss(runtime, scored, chosen, rejected, preference)
-                            .map_err(|error| {
-                                crate::failures::amend(
-                                    error,
-                                    format!("it was pair {}", scored.pair.index),
-                                )
-                            })?;
-                        losses.push(value.loss);
-                        summary.record(&value);
-                        let scaled = (value.tensor / scale)?;
-                        summed = Some(match summed.take() {
-                            Some(total) => (total + scaled)?,
-                            None => scaled,
-                        });
-                    }
-                    Ok(())
-                };
-                take().map_err(|error| optimizer.failed(error))?;
-            }
-            optimizer.backward_summed(summed, plan.forwards.len(), plan.units, "pair")?;
-
-            let group_mean = (losses.iter().sum::<f64>() / plan.units as f64) as f32;
-            running.first_loss.get_or_insert(group_mean);
-            running.final_loss = Some(group_mean);
-            running.steps.push(group_mean);
-            running.epoch = Totals::from(&summary);
-            let step = optimizer.rates.len();
-            workflow::progress(format!(
-                "epochs done {}/{} step {step}/{total_steps} pair {}/{} loss {group_mean:.4} accuracy {:.3}",
-                running.finished.len(),
-                options.epochs,
-                summary.pairs,
-                encoded.len(),
-                summary.accuracy()
-            ));
-            if options.durable.due(step) {
-                let position = Position {
-                    pass: epoch,
-                    step,
-                    within: running.steps.len(),
-                    running: crate::json::value(&running),
-                };
-                options.durable.save(&optimizer, &fingerprint, &position)?;
-                checkpoints.push(step);
-            }
-        }
-
-        running.finished.push(Totals::from(&summary));
-        workflow::progress(format!(
-            "epochs done {}/{} mean loss {:.4} accuracy {:.3} reward margin {:.4}",
-            running.finished.len(),
-            options.epochs,
-            summary.mean_loss(),
-            summary.accuracy(),
-            summary.mean_margin()
-        ));
-    }
-
-    let (Some(first_loss), Some(final_loss), Some(last)) = (
-        running.first_loss,
-        running.final_loss,
-        running.finished.last(),
-    ) else {
-        return Err(Position::unreported(resumed.as_ref(), SUBJECT));
-    };
-    let epoch_summary = Summary::from(last);
-    Ok(DpoReport {
-        loss: options.loss.name().to_owned(),
-        beta: options.beta,
-        pairs: pairs.pairs.len(),
-        trained_pairs: encoded.len(),
-        skipped_long: pairs.pairs.len() - encoded.len(),
-        epochs: options.epochs,
-        steps: optimizer.rates.len(),
-        trainable_tensors: tensors,
-        trainable_parameters: parameters,
-        first_loss,
-        final_loss,
-        mean_final_epoch_loss: epoch_summary.mean_loss(),
-        accuracy: epoch_summary.accuracy(),
-        mean_reward_margin: epoch_summary.mean_margin(),
-        mean_chosen_reward: epoch_summary.mean_chosen(),
-        mean_rejected_reward: epoch_summary.mean_rejected(),
-        rank: spec.rank,
-        alpha: spec.alpha,
-        targets: spec
-            .targets
-            .iter()
-            .map(|target| target.name().to_owned())
-            .collect(),
-        layers: spec.layers.clone(),
-        learning_rate: options.learning_rate,
-        accumulation: options.accumulation,
-        batch: options.batch,
-        resumed_from: resumed.map(|position| position.step),
-        checkpoints,
-    })
-}
+use scoring::held::held_out;

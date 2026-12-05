@@ -30,5 +30,75 @@
     "unit_label": "com.wisent.stado",
     "owner_repository": "wisent-ai/stado",
     "former_ids": []
+  },
+  "family": {
+    "id": "wisent",
+    "name": "Wisent",
+    "site": "https://wisent.com",
+    "also": [
+      "https://wisent.ai"
+    ]
+  },
+  "products": {
+    "preferences": {
+      "id": "preferences",
+      "name": "Preferences",
+      "program": "preferences",
+      "programs": [
+        "preferences"
+      ],
+      "state_directory": ".preferences",
+      "environment_prefix": "PREFERENCES_",
+      "site": "https://preferences.wisent.com",
+      "address": "preferences.wisent.com",
+      "unit_label": "com.wisent.preferences",
+      "owner_repository": "wisent-ai/preferences",
+      "former_ids": []
+    },
+    "skryba": {
+      "id": "skryba",
+      "name": "Skryba",
+      "program": "skryba",
+      "programs": [
+        "skryba"
+      ],
+      "state_directory": ".skryba",
+      "environment_prefix": "SKRYBA_",
+      "site": "https://skryba.wisent.com",
+      "address": "skryba.wisent.com",
+      "unit_label": "com.wisent.skryba",
+      "owner_repository": "wisent-ai/skryba",
+      "former_ids": []
+    },
+    "brama": {
+      "id": "brama",
+      "name": "Brama",
+      "program": "brama",
+      "programs": [
+        "brama"
+      ],
+      "state_directory": ".brama",
+      "environment_prefix": "BRAMA_",
+      "site": "https://brama.wisent.com",
+      "address": "brama.wisent.com",
+      "unit_label": "com.wisent.brama",
+      "owner_repository": "wisent-ai/brama",
+      "former_ids": []
+    },
+    "stado": {
+      "id": "stado",
+      "name": "Stado",
+      "program": "stado",
+      "programs": [
+        "stado"
+      ],
+      "state_directory": ".stado",
+      "environment_prefix": "STADO_",
+      "site": "https://stado.wisent.com",
+      "address": "stado.wisent.com",
+      "unit_label": "com.wisent.stado",
+      "owner_repository": "wisent-ai/stado",
+      "former_ids": []
+    }
   }
 }

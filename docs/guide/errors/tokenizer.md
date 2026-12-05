@@ -10,7 +10,7 @@ is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/tokenizer.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -114,7 +114,7 @@ Started through: run only by the functionalities that use it. Uses: `ster.file`.
 
 - **What failed:** checking the tokenizer declaration {path}
 - **Cause:** tokenizer declaration {path} has empty addedTokens content at position {position}, and an empty token is no word to read
-- **Observed state shown:** addedTokens[{position}].content: ""; addedTokens: {count}
+- **Observed state shown:** addedTokens[{position}].content: ""; addedTokens: {added}
 - **Fix:** give addedTokens[{position}] its content, or remove it
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/declaration.sh::a_blank_added_token_is_refused`

@@ -4,9 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
+use dane::{Map, Value};
 use ster::failures::{file, onboarding as causes, refuse};
 
 use super::journey::Journey;
@@ -16,7 +16,7 @@ use super::{JOURNEY_ID, JOURNEY_VERSION, PRODUCT_ID, STATE_SCHEMA};
 const ROLE: &str = "the onboarding state";
 
 /// The progress one account made through the journey.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, ToData, FromData)]
 pub(super) struct State {
     schema: String,
     product_id: String,
@@ -24,7 +24,7 @@ pub(super) struct State {
     journey_version: String,
     pub(super) current_screen_id: String,
     pub(super) status: String,
-    #[serde(default)]
+    #[data(default)]
     pub(super) evidence: Map<String, Value>,
 }
 
@@ -41,7 +41,7 @@ pub(super) fn load_or_start_state(journey: &Journey) -> Result<State> {
         }
         Err(error) => return Err(file::read::refusal(ROLE, &path, &error)),
     };
-    let state: State = serde_json::from_slice(&bytes)
+    let state: State = dane::from_slice(&bytes)
         .map_err(|error| file::json::refusal(ROLE, causes::FORM, &path, &error))?;
     for (field, found, expected) in [
         ("schema", &state.schema, STATE_SCHEMA),
@@ -126,10 +126,10 @@ pub(crate) fn state_path() -> Result<PathBuf> {
 fn own_file() -> Result<PathBuf> {
     let xdg = std::env::var_os("XDG_STATE_HOME").filter(|value| !value.is_empty());
     if let Some(path) = xdg {
-        return Ok(PathBuf::from(path).join("ster").join(STATE_FILE));
+        return Ok(PathBuf::from(path).join(ster::own_id!()).join(STATE_FILE));
     }
     match std::env::var_os("HOME").filter(|value| !value.is_empty()) {
-        Some(home) => Ok(PathBuf::from(home).join(".local/state/ster").join(STATE_FILE)),
+        Some(home) => Ok(PathBuf::from(home).join(".local/state").join(ster::names::ID).join(STATE_FILE)),
         None => Err(refuse(
             &causes::HOME_UNSET,
             &[("xdg", "unset or empty"), ("home", "unset or empty")],
@@ -157,7 +157,7 @@ fn take_over_shared_file(path: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(file::read::refusal(ROLE, &shared, &error)),
     };
-    let ours = serde_json::from_slice::<State>(&bytes).is_ok_and(|state| {
+    let ours = dane::from_slice::<State>(&bytes).is_ok_and(|state| {
         state.schema == STATE_SCHEMA && state.product_id == PRODUCT_ID && state.journey_id == JOURNEY_ID
     });
     if !ours {

@@ -1,8 +1,8 @@
 //! Refusing the adapter targets an [`Architecture`] has no single projection
 //! for.
 
-use anyhow::Result;
-use candle_transformers::models::llama::Config;
+use wisent_errors::Fallible as Result;
+use transformatory::models::llama::Config;
 use wisent_errors::Cause;
 
 use crate::failures::{model::weights::adapters as causes, refuse};
@@ -20,19 +20,23 @@ impl Architecture {
         }
         let asked: Vec<&str> = targets.iter().map(|target| target.name()).collect();
         let asked = asked.join(", ");
-        if let Some((cause, feature)) = self.unadaptable() {
+        // A state-space family takes adapters on its mixers' projections
+        // alone: asked only those, its refusal of every other target stands
+        // aside.
+        let state_only = targets.iter().all(|target| target.is_state());
+        if let Some((cause, feature)) = self
+            .unadaptable()
+            .filter(|(cause, _)| !(state_only && std::ptr::eq(*cause, &causes::STATE_SPACE)))
+        {
             return Err(refuse(
                 cause,
                 &[("model", model), ("feature", &feature), ("targets", &asked)],
             ));
         }
-        if let Some(target) = targets
-            .iter()
-            .find(|target| self.placement(**target, 0, config).is_none())
-        {
+        if let Some(target) = targets.iter().find(|target| !self.adaptable(**target, config)) {
             let choices: Vec<&str> = Target::ALL
                 .into_iter()
-                .filter(|choice| self.placement(*choice, 0, config).is_some())
+                .filter(|choice| self.adaptable(*choice, config))
                 .map(Target::name)
                 .collect();
             let choices = choices.join(", ");
@@ -49,9 +53,30 @@ impl Architecture {
         Ok(())
     }
 
+    /// Whether an adapter of `target` attaches on this family: a target
+    /// stored as one tensor on layer 0, an expert target on a mixture of
+    /// routed experts that read the hidden state (latent experts read a
+    /// narrower one), or a state target on Mamba mixers (a Mamba-2 scan
+    /// splits its input projection among heads).
+    fn adaptable(&self, target: Target, config: &Config) -> bool {
+        if target.is_expert() {
+            return self.experts.as_ref().is_some_and(|experts| experts.latent.is_none());
+        }
+        if target.is_state() {
+            return self.state_space.as_ref().is_some_and(|state_space| state_space.structured.is_none());
+        }
+        self.placement(target, 0, config).is_some()
+    }
+
     /// Why this family stores no single tensor for `target`, as the cause
     /// of that reason.
     fn absent(&self, target: Target) -> &'static Cause {
+        if target.is_expert() {
+            return &causes::EXPERTS_ABSENT;
+        }
+        if target.is_state() {
+            return &causes::STATE_ABSENT;
+        }
         if self.query_bottleneck.is_some() && target == Target::Query {
             &causes::QUERY_BOTTLENECKED
         } else if (self.global_attention.is_some() || self.window_latent.is_some())

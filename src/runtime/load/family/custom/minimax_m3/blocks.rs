@@ -4,10 +4,11 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::model::BlockIndexSpec;
+use crate::names::NAME;
 use crate::runtime::load::family::read::layers::flagged_layers;
 use crate::runtime::load::family::read::{flag_or, stated, text, whole};
 
@@ -57,7 +58,7 @@ pub(super) fn block_index(
     path: &Path,
 ) -> Result<Option<BlockIndexSpec>> {
     const SPARSE: &str = "sparse_attention_config";
-    let Some(sparse) = stated::<&serde_json::Map<String, Value>>(raw, SPARSE, path)? else {
+    let Some(sparse) = stated::<&dane::Map<String, Value>>(raw, SPARSE, path)? else {
         return Ok(None);
     };
     if !flag_or(raw, "sparse_attention_config.use_sparse_attention", true, path)? {
@@ -75,7 +76,7 @@ pub(super) fn block_index(
             Unimplemented,
             in raw,
             ["sparse_attention_config.sparse_score_type"],
-            "{} declares sparse_score_type {other:?}; Ster scores a key block by its best key (max)",
+            "{} declares sparse_score_type {other:?}; {NAME} scores a key block by its best key (max)",
             path.display()
         ),
     }
@@ -87,7 +88,7 @@ pub(super) fn block_index(
             Unimplemented,
             in raw,
             ["sparse_attention_config.sparse_init_block"],
-            "{} keeps sparse_init_block leading blocks always visible; Ster implements the local blocks Transformers' MiniMax-M3 indexer keeps, not leading ones",
+            "{} keeps sparse_init_block leading blocks always visible; {NAME} implements the local blocks Transformers' MiniMax-M3 indexer keeps, not leading ones",
             path.display()
         );
     }
@@ -108,7 +109,7 @@ pub(super) fn block_index(
                     "sparse_attention_config.sparse_attention_freq",
                     "sparse_attention_config.sparse_disable_index_value",
                 ],
-                "{} enables the indexer's value branch on a sparse layer (sparse_disable_index_value); Ster implements MiniMax-M3's indexer without it",
+                "{} enables the indexer's value branch on a sparse layer (sparse_disable_index_value); {NAME} implements MiniMax-M3's indexer without it",
                 path.display()
             );
         }

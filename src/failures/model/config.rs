@@ -20,7 +20,7 @@ pub static NOT_OBJECT: Cause = Cause {
     cause: "it is JSON, and not one object of settings: a config states each setting under its key",
     observed: "path: {path}; it holds {held}",
     remedy: "use the checkpoint's config as its publisher wrote it, one JSON object, as docs/examples/model/config.json is",
-    test: "tests/models/loading/load.sh::a_config_that_is_not_json_is_refused",
+    test: "tests/models/loading/load.sh::a_config_that_is_not_an_object_is_refused",
 };
 
 pub static MODEL_TYPE_ABSENT: Cause = Cause {
@@ -29,7 +29,7 @@ pub static MODEL_TYPE_ABSENT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the model type of {path}",
-    cause: "it states no model_type, and its architectures ({architectures}) name no model class Ster reads in its place",
+    cause: concat!("it states no model_type, and its architectures ({architectures}) name no model class ", crate::own_name!(), " reads in its place"),
     observed: "model_type: absent; architectures: {architectures}",
     remedy: "use a Hugging Face checkpoint whose model_type is one of {families}",
     test: "tests/models/loading/load.sh::a_config_naming_no_model_type_is_refused",
@@ -53,7 +53,7 @@ pub static FAMILY_UNKNOWN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing the decoder for {path}",
-    cause: "model architecture \"{model_type}\" is unsupported by this Ster build",
+    cause: concat!("model architecture \"{model_type}\" is unsupported by this ", crate::own_name!(), " build"),
     observed: "model_type: \"{model_type}\"",
     remedy: "use a Hugging Face checkpoint whose model_type is one of {families}",
     test: "tests/models/loading/load.sh::an_unknown_model_type_is_refused",
@@ -65,10 +65,34 @@ pub static QUANTIZED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "choosing the decoder for {path}",
-    cause: "{path} is a quantized checkpoint (it declares quantization_config); Ster maps unquantized safetensors only",
+    cause: concat!("{path} is a checkpoint quantized by {method}; ", crate::own_name!(), " dequantizes gptq (4 and 8 bits), awq (4 bits, its gemm layout) and mxfp4 as it maps the weights, and no other quantization"),
     observed: "quantization_config: {value}",
-    remedy: "use the checkpoint it was quantized from",
+    remedy: "use the checkpoint it was quantized from, or a gptq, awq or mxfp4 quantization of it",
     test: "tests/models/loading/load.sh::a_quantized_checkpoint_is_refused",
+};
+
+pub static QUANTIZED_SETTING: Cause = Cause {
+    id: "quantized-setting",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "reading how {path} is quantized",
+    cause: "its {method} quantization_config states {key} {value}, and {expected}",
+    observed: "quantization_config: {stated}",
+    remedy: "use a checkpoint whose quantization_config states {expected}",
+    test: "tests/models/loading/quantized.sh::a_quantization_of_other_bits_is_refused",
+};
+
+pub static QUANTIZED_TENSOR: Cause = Cause {
+    id: "quantized-tensor",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "dequantizing {name} of {path}",
+    cause: "its {part} is {found}, where a {method} weight of this shape stores {expected}",
+    observed: "{part}: {found}",
+    remedy: "use a checkpoint written by the quantizer its quantization_config names, unaltered",
+    test: "tests/models/loading/quantized.sh::a_packed_weight_of_another_shape_is_refused",
 };
 
 pub static KEY_ABSENT: Cause = Cause {
@@ -77,7 +101,7 @@ pub static KEY_ABSENT: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the {model_type} decoder's {key} from {path}",
-    cause: "{path} states no {key}{spellings}; Ster needs the {model_type} decoder's {key} ({kind})",
+    cause: concat!("{path} states no {key}{spellings}; ", crate::own_name!(), " needs the {model_type} decoder's {key} ({kind})"),
     observed: "{key}: absent",
     remedy: "add {key} to the config as {kind}",
     test: "tests/models/loading/load.sh::a_config_without_a_required_key_is_refused",
@@ -101,7 +125,7 @@ pub static UNDECODABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the {model_type} decoder's settings from {path}",
-    cause: "Candle's Llama config reader needs a key this config leaves out or states with another type than it reads, after every key Ster checks itself passed",
+    cause: concat!("Candle's Llama config reader needs a key this config leaves out or states with another type than it reads, after every key ", crate::own_name!(), " checks itself passed"),
     observed: "path: {path}; the reader answered: {error}",
     remedy: "state the key the reader names with the type it names, as the publisher's config does",
     test: "tests/models/loading/load.sh::a_config_candle_cannot_read_is_refused",
@@ -117,9 +141,9 @@ pub static SETTINGS_UNIMPLEMENTED: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the decoder's settings from the checkpoint's config",
-    cause: "the config states a variant of a setting (an activation, a norm, a router score, a rotation, a layer kind) that Ster's decoder for its family does not implement, so the decoder would compute another model than the weights were trained as",
+    cause: concat!("the config states a variant of a setting (an activation, a norm, a router score, a rotation, a layer kind) that ", crate::own_name!(), "'s decoder for its family does not implement, so the decoder would compute another model than the weights were trained as"),
     observed: SETTINGS_OBSERVED,
-    remedy: "load a checkpoint of a variant Ster implements for the family (README.md lists the families Ster runs); `ster support report --description \"…\"` asks Ster's maintainers for this one",
+    remedy: concat!("load a checkpoint of a variant ", crate::own_name!(), " implements for the family (docs/guide/models/families/decoders.md lists the families ", crate::own_name!(), " runs); `", crate::own_program!(), " support report --description \"…\"` asks ", crate::own_name!(), "'s maintainers for this one"),
     test: "tests/models/loading/load.sh::a_setting_ster_does_not_implement_is_refused",
 };
 
@@ -185,6 +209,8 @@ pub static CONFIG: Operation = Operation {
         &MODEL_TYPE_NOT_TEXT,
         &FAMILY_UNKNOWN,
         &QUANTIZED,
+        &QUANTIZED_SETTING,
+        &QUANTIZED_TENSOR,
         &KEY_ABSENT,
         &KEY_MISTYPED,
         &UNDECODABLE,

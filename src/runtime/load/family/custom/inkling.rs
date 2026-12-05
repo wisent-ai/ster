@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Architecture, InklingSpec, Names, Positions, RelativeHeads};
 use crate::runtime::load::family::read::layers::fits;
@@ -50,7 +52,7 @@ pub(in crate::runtime::load::family) fn inkling(
                     Unimplemented,
                     in raw,
                     [key],
-                    "{} declares {key} {stated}; Ster implements Inkling with {key} {required}",
+                    "{} declares {key} {stated}; {NAME} implements Inkling with {key} {required}",
                     path.display()
                 );
             }
@@ -63,7 +65,7 @@ pub(in crate::runtime::load::family) fn inkling(
             Unimplemented,
             in raw,
             ["gate_activation"],
-            "{} declares gate_activation {activation:?}; Ster implements Inkling's sigmoid router",
+            "{} declares gate_activation {activation:?}; {NAME} implements Inkling's sigmoid router",
             path.display()
         );
     }
@@ -75,7 +77,7 @@ pub(in crate::runtime::load::family) fn inkling(
             Unimplemented,
             in raw,
             ["final_logit_softcapping"],
-            "{} declares final_logit_softcapping; Ster implements Inkling without it",
+            "{} declares final_logit_softcapping; {NAME} implements Inkling without it",
             path.display()
         );
     }

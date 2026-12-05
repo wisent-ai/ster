@@ -6,8 +6,8 @@
 //! offset from one. Cohere and StableLM give query and key a separate scale per
 //! head, so a weight may be `[heads, head_dim]` rather than one vector.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::VarBuilder;
+use tensory::{D, DType, Tensor};
+use neurony::VarBuilder;
 
 use crate::model::{Architecture, NormKind, Pass};
 
@@ -46,7 +46,7 @@ impl NormSpec {
 
     /// One norm over `width`, from `builder`'s `weight` (and `bias`). A bare
     /// norm stores nothing, so its scale is a constant one.
-    pub fn load(self, width: usize, builder: VarBuilder<'_>) -> candle_core::Result<Norm> {
+    pub fn load(self, width: usize, builder: VarBuilder<'_>) -> tensory::Result<Norm> {
         let weight = match self.kind {
             NormKind::Bare | NormKind::BareRms => {
                 Tensor::ones(width, builder.dtype(), builder.device())?
@@ -59,7 +59,7 @@ impl NormSpec {
 
     /// A norm over `width` that stores no scale, so its scale is a constant
     /// one (Gemma 4's `v_norm` and its router's norm).
-    pub fn unscaled(self, width: usize, builder: &VarBuilder<'_>) -> candle_core::Result<Norm> {
+    pub fn unscaled(self, width: usize, builder: &VarBuilder<'_>) -> tensory::Result<Norm> {
         Ok(Norm {
             weight: Tensor::ones(width, builder.dtype(), builder.device())?,
             bias: None,
@@ -76,7 +76,7 @@ impl NormSpec {
         heads: usize,
         head_dim: usize,
         builder: VarBuilder<'_>,
-    ) -> candle_core::Result<Norm> {
+    ) -> tensory::Result<Norm> {
         let weight = builder.get((heads, head_dim), "weight")?;
         let bias = self.bias(|| builder.get((heads, head_dim), "bias"))?;
         self.assemble(weight, bias)
@@ -89,12 +89,12 @@ impl NormSpec {
         heads: usize,
         head_dim: usize,
         builder: VarBuilder<'_>,
-    ) -> candle_core::Result<Norm> {
+    ) -> tensory::Result<Norm> {
         let norms = builder.pp("norms");
-        let stacked = |name: &str| -> candle_core::Result<Tensor> {
+        let stacked = |name: &str| -> tensory::Result<Tensor> {
             let parts = (0..heads)
                 .map(|head| norms.pp(head.to_string()).get(head_dim, name))
-                .collect::<candle_core::Result<Vec<_>>>()?;
+                .collect::<tensory::Result<Vec<_>>>()?;
             Tensor::stack(&parts, 0)
         };
         let weight = stacked("weight")?;
@@ -104,8 +104,8 @@ impl NormSpec {
 
     fn bias(
         self,
-        load: impl FnOnce() -> candle_core::Result<Tensor>,
-    ) -> candle_core::Result<Option<Tensor>> {
+        load: impl FnOnce() -> tensory::Result<Tensor>,
+    ) -> tensory::Result<Option<Tensor>> {
         match self.kind {
             NormKind::Layer { bias: true } => load().map(Some),
             _ => Ok(None),
@@ -114,7 +114,7 @@ impl NormSpec {
 
     /// The shifted scale is a new tensor, never a variable, so the base stays
     /// frozen exactly as before.
-    fn assemble(self, weight: Tensor, bias: Option<Tensor>) -> candle_core::Result<Norm> {
+    fn assemble(self, weight: Tensor, bias: Option<Tensor>) -> tensory::Result<Norm> {
         Ok(Norm {
             weight: if self.offset { (weight + 1.0)? } else { weight },
             bias,
@@ -128,7 +128,7 @@ impl NormSpec {
 impl Norm {
     /// This norm with its scale and bias multiplied by `factor`, so its
     /// whole output is (LongCat-Flash's latent-attention scaling).
-    pub fn scaled(self, factor: f64) -> candle_core::Result<Self> {
+    pub fn scaled(self, factor: f64) -> tensory::Result<Self> {
         Ok(Self {
             weight: (self.weight * factor)?,
             bias: self.bias.map(|bias| bias * factor).transpose()?,
@@ -139,7 +139,7 @@ impl Norm {
     /// This norm with `shift` added to its scale (PLaMo 3's output norms,
     /// whose stored scale is an offset from 1/5 or 5^-1.5); a zero shift
     /// leaves it as it is.
-    pub fn shifted(self, shift: f64) -> candle_core::Result<Self> {
+    pub fn shifted(self, shift: f64) -> tensory::Result<Self> {
         if shift == 0.0 {
             return Ok(self);
         }
@@ -154,17 +154,17 @@ impl Norm {
     /// Normalises the last axis: fused for inference where Candle has a
     /// kernel, composed for training.
     ///
-    /// `candle_nn::ops::rms_norm` and `candle_nn::ops::layer_norm` both end in
+    /// `neurony::ops::rms_norm` and `neurony::ops::layer_norm` both end in
     /// `apply_op*_no_bwd` (candle-nn-0.11.0/src/ops.rs), so neither records a
     /// node the autograd tape can walk back through. The composed form is the
-    /// one `candle_nn::LayerNorm::forward` falls back to
+    /// one `neurony::LayerNorm::forward` falls back to
     /// (candle-nn-0.11.0/src/layer_norm.rs:123-142): widen half precision to
     /// F32, subtract the mean when the kind asks, divide by the root of the
     /// mean square plus `eps`, cast back, scale, and add the bias. A per-head
     /// weight broadcasts over the leading axes the same way. A grouped norm
     /// normalises each of its equal groups of the last axis apart, then
     /// scales the whole axis.
-    pub fn forward(&self, hidden: &Tensor, pass: Pass) -> candle_core::Result<Tensor> {
+    pub fn forward(&self, hidden: &Tensor, pass: Pass) -> tensory::Result<Tensor> {
         let fused = pass == Pass::Inference
             && matches!(self.weight.dims(), [_])
             && hidden.is_contiguous()
@@ -172,10 +172,10 @@ impl Norm {
         if fused {
             match (self.kind, &self.bias) {
                 (NormKind::Rms | NormKind::BareRms, None) => {
-                    return candle_nn::ops::rms_norm(hidden, &self.weight, self.eps as f32);
+                    return neurony::ops::rms_norm(hidden, &self.weight, self.eps as f32);
                 }
                 (NormKind::Layer { .. }, Some(bias)) => {
-                    return candle_nn::ops::layer_norm(hidden, &self.weight, bias, self.eps as f32);
+                    return neurony::ops::layer_norm(hidden, &self.weight, bias, self.eps as f32);
                 }
                 _ => {}
             }

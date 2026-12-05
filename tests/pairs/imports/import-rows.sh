@@ -1,16 +1,17 @@
 #!/bin/sh
 # Real test of why a row of a benchmark export cannot become a pair
-# (`ster.pairs.import.rows`, docs/guide/errors/pairs-import.md), through
-# `ster pairs import` itself, on exports this run writes under its own
+# (`<program>.pairs.import.rows`, docs/guide/errors/pairs-import.md), through
+# `<program> pairs import` itself, on exports this run writes under its own
 # directory. Each export holds one row that fails for one cause, so the
 # import is refused (exit 1) with that row's cause, its values and its fix,
 # and writes no set. Keeping a row and listing the skipped ones is
 # tests/pairs/imports/import.sh and tests/pairs/merging/import-choices.mjs.
 #
-# Usage: tests/pairs/imports/import-rows.sh   (STER selects the binary, default .build/kompilator/debug/ster)
+# Usage: tests/pairs/imports/import-rows.sh   (BINARY selects the binary, default .build/kompilator/debug/<program>)
 set -eu
 cd "$(dirname "$0")/../../.."
-BIN=${STER:-.build/kompilator/debug/ster}
+. tests/support/names.sh
+BIN=${BINARY:-.build/kompilator/debug/${OWN_ID}}
 case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ROOT="$PWD/target/real-tests/pairs-import-rows/$RUN"
@@ -19,19 +20,19 @@ ROOT=$(cd "$ROOT" && pwd -P)
 REPORT="$ROOT/report.txt"
 OUT="$ROOT/set.json"
 # The binary runs under this run's own home, never the operator's.
-export HOME="$ROOT/home" XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
 echo "revision: $(git --no-optional-locks rev-parse HEAD)$(git --no-optional-locks diff --quiet || echo ' (dirty)')" >"$REPORT"
 echo "binary: $BIN" >>"$REPORT"
+. tests/support/isolated.sh
+export XDG_DATA_HOME="$ROOT/data" XDG_STATE_HOME="$ROOT/state"
 
 fail() {
   echo "FAIL: $*" | tee -a "$REPORT" >&2
   exit 1  # https://pubs.opengroup.org/onlinepubs/9799919799/functions/exit.html
 }
+# said PART...: standard error, its wait lines left out, is the PARTs with one hole
+# between each two (`holed`, tests/support/isolated.sh); one PART is it whole.
 said() {
-  case "$err" in
-    *"$1"*) ;;
-    *) fail "expected '$1' in the refusal, got: $err" ;;
-  esac
+  holed "$err" "$@" || fail "expected the refusal '$*', got: $err"
 }
 passed() { echo "ok: $1" >>"$REPORT"; }
 
@@ -44,11 +45,11 @@ refused() {
   printf '%s\n' "$3" >"$SRC"
   shift 3
   set +e
-  out=$("$BIN" pairs import --source "$SRC" "$@" --seed 7 --output "$OUT" 2>"$ROOT/stderr" </dev/null)
+  out=$(isolated "$BIN" pairs import --source "$SRC" "$@" --seed 7 --output "$OUT" 2>"$ROOT/stderr" </dev/null)
   status=$?
   set -e
-  err=$(cat "$ROOT/stderr")
-  printf '$ ster pairs import --source %s %s\nexit: %s\nstderr: %s\n\n' "$SRC" "$*" "$status" "$err" >>"$REPORT"
+  err=$(unwaited <"$ROOT/stderr")
+  printf '$ '"${OWN_ID}"' pairs import --source %s %s\nexit: %s\nstderr: %s\n\n' "$SRC" "$*" "$status" "$err" >>"$REPORT"
   [ "$status" -eq 1 ] || fail "importing $SRC exited $status, expected 1: $err"
   [ ! -e "$OUT" ] || fail "a refused import wrote $OUT"
   said "no row of $SRC became a pair, and a set without pairs is refused: rows: 1; refused by cause: $cause 1; fix: "
@@ -191,6 +192,16 @@ an_answer_that_names_no_choice_is_skipped() {
   passed an_answer_that_names_no_choice_is_skipped
 }
 
+# A DPO row whose chosen side is absent, then one whose rejected side is an
+# empty chat: neither side is text, so neither row becomes a pair.
+a_preference_row_without_a_side_is_skipped() {
+  refused preference-side-missing no-chosen.jsonl '{"prompt": "Sky?", "rejected": "green"}' --benchmark preference
+  said "Error: importing row 1 of $SRC: row 1 holds no chosen text (a string, or a list of chat messages ending with the assistant's), and it is the positive side of the pair; observed: null; no row of $SRC became a pair, and a set without pairs is refused: rows: 1; refused by cause: preference-side-missing 1; fix: write the chosen of row 1 in $SRC, or remove the row"
+  refused preference-side-missing empty-rejected.jsonl '{"prompt": "Sky?", "chosen": "blue", "rejected": []}' --benchmark preference
+  said "Error: importing row 1 of $SRC: row 1 holds no rejected text (a string, or a list of chat messages ending with the assistant's), and it is the negative side of the pair; observed: []; no row of $SRC became a pair, and a set without pairs is refused: rows: 1; refused by cause: preference-side-missing 1; fix: write the rejected of row 1 in $SRC, or remove the row"
+  passed a_preference_row_without_a_side_is_skipped
+}
+
 a_row_without_a_question_is_skipped
 a_row_with_a_blank_answer_is_skipped
 a_row_without_an_incorrect_answer_is_skipped
@@ -212,6 +223,7 @@ an_answer_that_is_not_a_label_is_skipped
 an_answer_that_names_no_label_is_skipped
 an_answer_that_is_not_text_is_skipped
 an_answer_that_names_no_choice_is_skipped
+a_preference_row_without_a_side_is_skipped
 
 touch "$ROOT/passed"
 echo "PASS" >>"$REPORT"

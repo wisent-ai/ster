@@ -12,7 +12,7 @@ forwarding the declared prompt. Reading the tokenizer declaration is on
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/model-fixture.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -229,7 +229,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** path: {path}
 - **Fix:** give --output a directory whose path is UTF-8 text
 - **Code:** `config`, exit 2; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::an_output_named_in_bytes_that_are_not_text_is_refused`
+- **Test:** `tests/models/fixture/output.sh::an_output_named_in_bytes_that_are_not_text_is_refused`
 
 <a id="ster-model-fixture-output-exists"></a>
 
@@ -240,7 +240,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** path: {path} ({state})
 - **Fix:** give --output a directory that does not exist yet
 - **Code:** `config`, exit 2; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::an_output_that_exists_is_refused`
+- **Test:** `tests/models/fixture/output.sh::an_output_that_exists_is_refused`
 
 <a id="ster-model-fixture-output-uninspectable"></a>
 
@@ -251,7 +251,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** {parent}: {parent_state}; error kind {kind}; the system answered: {error}
 - **Fix:** give this account search access to {parent} (chmod u+x), or choose an output elsewhere
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::an_output_in_a_closed_directory_is_refused`
+- **Test:** `tests/models/fixture/output.sh::an_output_in_a_closed_directory_is_refused`
 
 <a id="ster-model-fixture-output-denied"></a>
 
@@ -262,7 +262,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** {parent}: {parent_state}; the system answered: {error}; nothing was written
 - **Fix:** give this account write access to {parent} (chmod u+w), or choose an output elsewhere
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::an_output_in_a_read_only_directory_is_refused`
+- **Test:** `tests/models/fixture/output.sh::an_output_in_a_read_only_directory_is_refused`
 
 <a id="ster-model-fixture-output-uncreatable"></a>
 
@@ -273,18 +273,18 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** {parent}: {parent_state}; error kind {kind}; the system answered: {error}; nothing was written
 - **Fix:** see what stands on the way with `ls -ln {parent}`, then choose an output whose parents are directories on a writable disk
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::an_output_below_a_file_is_refused`
+- **Test:** `tests/models/fixture/output.sh::an_output_below_a_file_is_refused`
 
 <a id="ster-model-fixture-file-unwritten"></a>
 
 ### `ster.model.fixture.file-unwritten`
 
 - **What failed:** writing fixture {what} {path}
-- **Cause:** the disk refused the write after the output directory was created: it is full or read-only, or the directory was removed meanwhile
+- **Cause:** the disk refused the write after the output directory was created: it is full or read-only, the file passes this process's file-size limit, or the directory was removed meanwhile
 - **Observed state shown:** {bytes} bytes to write; error kind {kind}; the system answered: {error}
-- **Fix:** free space on the disk holding {path}, or choose an output on another disk, and run the command again
+- **Fix:** free space on the disk holding {path}, raise this process's file-size limit (`ulimit -f` shows it), or choose an output on another disk, and run the command again
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::a_write_the_disk_refuses_is_refused`
+- **Test:** `tests/models/fixture_limits.sh::a_write_the_disk_refuses_is_refused`
 
 <a id="ster-model-fixture-sample-not-finite"></a>
 
@@ -306,7 +306,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** {name}: shape {shape}, {count} values; the allocator answered: {error}
 - **Fix:** lower hidden_size, intermediate_size, vocab_size or the head counts in the config; a fixture is meant to be small
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::a_tensor_past_the_host_is_refused`
+- **Test:** `tests/models/fixture_limits.sh::a_tensor_past_the_host_is_refused`
 
 <a id="ster-model-fixture-verification-width"></a>
 

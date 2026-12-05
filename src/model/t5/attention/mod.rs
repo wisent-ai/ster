@@ -1,7 +1,7 @@
 //! T5 attention has learned position bias and no query/key dot-product scale.
 
-use candle_core::{D, DType, Tensor};
-use candle_nn::{Linear, VarBuilder, kv_cache::KvCache, linear_no_bias};
+use tensory::{D, DType, Tensor};
+use neurony::{Linear, VarBuilder, kv_cache::KvCache, linear_no_bias};
 
 use crate::{
     lora::{Adapter, Adapters, Target},
@@ -44,7 +44,7 @@ impl Attention {
         builder: VarBuilder<'_>,
         config: &Config,
         site: Option<(usize, &Adapters)>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let adapter = |target| {
             site.and_then(|(layer, adapters)| adapters.get(layer, target))
                 .cloned()
@@ -65,7 +65,7 @@ impl Attention {
     }
 
     /// Cross-attention calls this once for its encoder memory, then keeps the result.
-    pub fn key_value(&self, hidden: &Tensor, route: Route) -> candle_core::Result<KeyValue> {
+    pub fn key_value(&self, hidden: &Tensor, route: Route) -> tensory::Result<KeyValue> {
         Ok(KeyValue {
             key: self.heads(project(
                 &self.key,
@@ -89,7 +89,7 @@ impl Attention {
         mask: Option<&Tensor>,
         cache: Option<&mut KvCache>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         if cache.is_some() && mode.pass == Pass::Differentiable {
             return Err(crate::failures::model::t5::inconsistent_candle(
                 &crate::failures::model::t5::CACHE_UNSUPPORTED,
@@ -115,11 +115,11 @@ impl Attention {
         memory: &KeyValue,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         self.attend(hidden, memory, None, mask, mode)
     }
 
-    fn heads(&self, projected: Tensor) -> candle_core::Result<Tensor> {
+    fn heads(&self, projected: Tensor) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = projected.dims3()?;
         projected
             .reshape((batch, sequence, self.heads, self.head_width))?
@@ -136,7 +136,7 @@ impl Attention {
         bias: Option<&Tensor>,
         mask: Option<&Tensor>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, queries, _) = hidden.dims3()?;
         let query = self
             .heads(project(
@@ -161,8 +161,8 @@ impl Attention {
             )?;
         }
         let probabilities = match mode.pass {
-            Pass::Inference => candle_nn::ops::softmax_last_dim(&scores.contiguous()?)?,
-            Pass::Differentiable => candle_nn::ops::softmax(&scores, D::Minus1)?,
+            Pass::Inference => neurony::ops::softmax_last_dim(&scores.contiguous()?)?,
+            Pass::Differentiable => neurony::ops::softmax(&scores, D::Minus1)?,
         };
         let context = probabilities
             .matmul(&memory.value.to_dtype(DType::F32)?)?

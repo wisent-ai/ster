@@ -6,11 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
-use hf_hub::{
-    Repo, RepoType,
-    api::sync::{Api, ApiRepo},
-};
+use wisent_errors::Fallible as Result;
+
+use crate::runtime::hub::{Repo, RepoInfo};
 
 use crate::{
     chat,
@@ -78,40 +76,21 @@ impl Checkpoint {
                 revision: revision.map(str::to_owned),
                 tokenizer_config,
                 chat_template,
+                preprocessor: Some(local.join(PREPROCESSOR)),
                 layout,
             });
         }
-        let api = Api::new().map_err(|error| {
-            let hf_home = std::env::var_os("HF_HOME").map_or_else(
-                || "unset, so the cache is ~/.cache/huggingface".to_owned(),
-                |home| home.to_string_lossy().into_owned(),
-            );
-            refuse(
-                &causes::HUB_CLIENT,
-                &[
-                    ("model", model),
-                    ("error", &error.to_string()),
-                    ("hf_home", &hf_home),
-                ],
-            )
-        })?;
-        // Without a stated revision the Hub serves its default branch,
-        // which `Repo::model` names.
-        let repo = match revision {
-            Some(revision) => {
-                Repo::with_revision(model.to_owned(), RepoType::Model, revision.to_owned())
-            }
-            None => Repo::model(model.to_owned()),
-        };
-        let remote = api.repo(repo);
-        let listing = remote.info_request().url().to_owned();
-        let info = stado_wait::blocking(
-            stado_wait::Kind::Network,
-            format!("file list of {model}"),
-            HUB,
-            || remote.info(),
-        )
-        .map_err(|error| repository_refusal(model, revision, &listing, error.into()))?;
+        // The cache follows HF_HUB_CACHE and HF_HOME and the endpoint
+        // HF_ENDPOINT, as the Hub's own clients read them, so a job keeps the
+        // weights it downloads in the directory it names. Without a stated
+        // revision the Hub serves its default branch.
+        let remote = Repo::model(model, revision);
+        let listing = remote.info_url();
+        let waiting = stado_wait::begin(stado_wait::Kind::Network, format!("file list of {model}"), HUB);
+        let listed = remote.info(&waiting);
+        let info = waiting
+            .settle(listed)
+            .map_err(|error| repository_refusal(model, revision, &listing, error.into()))?;
         let tokenizer = download(
             &remote,
             tokenizer_file(|name| published(&info, name), model)?,
@@ -128,6 +107,9 @@ impl Checkpoint {
             .transpose()?;
         let chat_template = has_chat_template
             .then(|| download(&remote, "chat_template.jinja", model))
+            .transpose()?;
+        let preprocessor = published(&info, PREPROCESSOR)
+            .then(|| download(&remote, PREPROCESSOR, model))
             .transpose()?;
         // A repository that publishes Mistral's own format alone (Mistral
         // Large 3) is read from `params.json` and its consolidated weights.
@@ -169,24 +151,26 @@ impl Checkpoint {
             revision: Some(info.sha),
             tokenizer_config,
             chat_template,
+            preprocessor,
             layout,
         })
     }
 }
+
+/// A vision-language checkpoint's image preprocessing file.
+const PREPROCESSOR: &str = crate::model::vision::preprocess::FILE;
 
 /// Where [`download`] fetches from, as the wait it reports names it.
 const HUB: &str = "the Hugging Face Hub";
 
 /// `file` of the Hub repository `model`, fetched (or found in the Hub cache)
 /// under the one wait every network call reports through.
-fn download(remote: &ApiRepo, file: &str, model: &str) -> Result<PathBuf> {
-    stado_wait::blocking(
-        stado_wait::Kind::Network,
-        format!("{file} of {model}"),
-        HUB,
-        || remote.get(file),
-    )
-    .map_err(|error| download_refusal(file, model, &remote.url(file), error.into()))
+fn download(remote: &Repo, file: &str, model: &str) -> Result<PathBuf> {
+    let waiting = stado_wait::begin(stado_wait::Kind::Network, format!("{file} of {model}"), HUB);
+    let fetched = remote.file(file, &waiting);
+    waiting
+        .settle(fetched)
+        .map_err(|error| download_refusal(file, model, &remote.file_url(file), error.into()))
 }
 
 /// Whether `model` names a local path rather than a Hub repository id: a
@@ -202,7 +186,7 @@ fn names_a_path(model: &str) -> bool {
 
 /// Whether the repository lists a file, so an optional one is only fetched
 /// when asking for it can succeed.
-fn published(info: &hf_hub::api::RepoInfo, name: &str) -> bool {
+fn published(info: &RepoInfo, name: &str) -> bool {
     info.siblings.iter().any(|file| file.rfilename == name)
 }
 

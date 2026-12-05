@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use dane::ToData;
 
 use super::dedupe::SIMHASH_BIT_WIDTH;
 
@@ -21,7 +21,7 @@ const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
 const FNV_PRIME: u64 = 0x100_0000_01B3;
 
 /// The five diversity numbers.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, ToData)]
 pub struct Scores {
     /// Distinct-1: unique unigrams over total unigrams, across every text.
     pub unique_unigrams: f64,
