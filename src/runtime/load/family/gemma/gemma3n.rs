@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use transformatory::models::llama::LlamaConfig;
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{Activation, Architecture, Names, PerLayerInputSpec, QueryKeyNorm};
 use crate::runtime::load::family::read::layers::listed_layers;
@@ -42,7 +44,7 @@ pub(in crate::runtime::load::family) fn gemma3n(
             Unimplemented,
             in raw,
             ["altup_active_idx"],
-            "{} runs its blocks on AltUp stream {:?}; Ster runs them on stream 0",
+            "{} runs its blocks on AltUp stream {:?}; {NAME} runs them on stream 0",
             path.display(),
             raw.get("altup_active_idx")
         );
@@ -52,7 +54,7 @@ pub(in crate::runtime::load::family) fn gemma3n(
             Unimplemented,
             in raw,
             ["altup_correct_scale"],
-            "{} declares altup_correct_scale false; Ster scales the corrected stream as Gemma 3n does",
+            "{} declares altup_correct_scale false; {NAME} scales the corrected stream as Gemma 3n does",
             path.display()
         );
     }
@@ -130,13 +132,13 @@ pub(in crate::runtime::load::family) fn gemma3n(
                     Unimplemented,
                     in raw,
                     ["activation_sparsity_pattern"],
-                    "{} lists sparse layers with different or whole sparsity in activation_sparsity_pattern; Ster cuts every sparse layer at one quantile below one",
+                    "{} lists sparse layers with different or whole sparsity in activation_sparsity_pattern; {NAME} cuts every sparse layer at one quantile below one",
                     path.display()
                 );
             }
             // The standard normal quantile of `share`: √2 · erf⁻¹(2·share − 1).
             let multiplier =
-                std::f64::consts::SQRT_2 * candle_core::cpu::erf::erf_inv(2.0 * share - 1.0);
+                std::f64::consts::SQRT_2 * tensory::cpu::erf::erf_inv(2.0 * share - 1.0);
             let layers = sparse
                 .iter()
                 .fold(0u128, |set, (layer, _)| set | (1u128 << layer));

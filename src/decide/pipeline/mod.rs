@@ -10,8 +10,8 @@
 //! the held-out set. Every step reads and writes the one labelled-decision
 //! document `ster calibrate` already reads, so nothing is converted twice.
 
-use anyhow::Result;
-use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use wisent_errors::Fallible as Result;
+use los::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 use super::examples::ExampleSet;
 use crate::failures::{decide::pipeline as causes, refuse};
@@ -19,11 +19,13 @@ use crate::failures::{decide::pipeline as causes, refuse};
 mod benchmark;
 mod fetch;
 mod import;
+mod questions;
 mod synthesize;
 
-pub use benchmark::{Benchmark, BenchmarkOptions, Latency, TypeMetrics, benchmark};
-pub use fetch::{FetchOptions, FetchReport, fetch};
+pub use benchmark::{Benchmark, BenchmarkOptions, Latency, SteeredReport, TypeMetrics, benchmark};
+pub use fetch::{FetchColumns, FetchOptions, FetchReport, fetch};
 pub use import::{ImportReport, import_jsonl};
+pub use questions::{QuestionRow, Reading};
 pub use synthesize::{Schema, SynthesizeOptions, SynthesizeReport, synthesize};
 
 /// Refuses the one question a `source` ("fetched", "imported") set asks

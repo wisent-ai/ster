@@ -1,3 +1,4 @@
+import { BINARY_VARIABLE } from "../support/names.mjs";
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -5,13 +6,14 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
+import { ENVIRONMENT_PREFIX } from "../support/names.mjs";
 
-// Native process and Ster request status identities, not experiment settings:
-// https://ster.wisent.com/docs/request-api#events-and-exit-status
+// Native process and the product request status identities, not experiment settings:
+// the product's site, /docs/request-api#events-and-exit-status
 export const SUCCESS = 0;
-// https://ster.wisent.com/docs/request-api#events-and-exit-status
+// the product's site, /docs/request-api#events-and-exit-status
 export const FAILURE = 1;
-// https://ster.wisent.com/docs/request-api#events-and-exit-status
+// the product's site, /docs/request-api#events-and-exit-status
 export const USAGE = 2;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const detail = error => inspect(error, { depth: null, maxArrayLength: null, maxStringLength: null, customInspect: false });
@@ -104,9 +106,9 @@ export async function qualify(area, flow) {
     }
     let failure;
     try {
-        const revision = input('STER_TEST_SOURCE_REVISION');
-        const binary = realpathSync(input('STER'));
-        const expectedDigest = input('STER_TEST_BINARY_SHA256');
+        const revision = input(`${ENVIRONMENT_PREFIX}TEST_SOURCE_REVISION`);
+        const binary = realpathSync(input(BINARY_VARIABLE));
+        const expectedDigest = input(`${ENVIRONMENT_PREFIX}TEST_BINARY_SHA256`);
         const observedDigest = digest(readFileSync(binary));
         report.artifact = { revision, binary, expectedDigest, observedDigest };
         assert.equal(observedDigest, expectedDigest, 'the executable differs from the declared qualification artifact');

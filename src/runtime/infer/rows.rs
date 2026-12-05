@@ -1,10 +1,11 @@
 //! The batched forwards: many right-padded sequences in one pass, for
-//! training and scoring several examples at once.
+//! training and scoring several examples at once — and the one-sequence
+//! passes that read images, beside the batched ones that do.
 
-use anyhow::Result;
-use candle_core::Tensor;
+use wisent_errors::Fallible as Result;
+use tensory::Tensor;
 
-use crate::model::{ForwardOutput, Mode, Route, SteeringPlan};
+use crate::model::{ForwardOutput, Images, Mode, Route, SteeringPlan};
 
 use super::super::Runtime;
 
@@ -24,6 +25,34 @@ impl Runtime {
         )
     }
 
+    /// [`Runtime::forward_train_rows`] with `images` in the pass's cache,
+    /// set before the pass so every row's image positions read them.
+    pub fn forward_train_image_rows(&self, rows: &[&[u32]], images: Images) -> Result<Tensor> {
+        self.forward_rows(
+            rows,
+            None,
+            Some(images),
+            Mode::TRAIN,
+            "a training forward pass needs at least one token",
+        )?
+        .into_logits(Mode::TRAIN.readout)
+    }
+
+    /// [`Runtime::forward_train`] with `images` filling the sequence's
+    /// image tokens: logits `[1, n, vocab]`.
+    pub fn forward_train_image(&self, ids: &[u32], images: Images) -> Result<Tensor> {
+        self.forward_once_images(ids, Mode::TRAIN, "a training forward pass needs at least one token", Some(images))?
+            .into_logits(Mode::TRAIN.readout)
+    }
+
+    /// [`Runtime::forward_scored`] with `images` filling the sequence's
+    /// image tokens: logits `[1, n, vocab]`, no autograd tape.
+    pub fn forward_scored_image(&self, ids: &[u32], route: Route, images: Images) -> Result<Tensor> {
+        let mode = Mode::score(route);
+        self.forward_once_images(ids, mode, "a scoring forward pass needs at least one token", Some(images))?
+            .into_logits(mode.readout)
+    }
+
     /// The same differentiable batched pass with `steering` added to the
     /// residual stream, so a loss over the logits reaches a steering vector
     /// the plan was built over (`SteeringPlan::from_tensors`).
@@ -31,6 +60,7 @@ impl Runtime {
         self.forward_rows(
             rows,
             Some(steering),
+            None,
             Mode::TRAIN,
             "a training forward pass needs at least one token",
         )?
@@ -47,6 +77,19 @@ impl Runtime {
         )
     }
 
+    /// [`Runtime::forward_scored_rows`] with `images` in the pass's cache.
+    pub fn forward_scored_image_rows(&self, rows: &[&[u32]], route: Route, images: Images) -> Result<Tensor> {
+        let mode = Mode::score(route);
+        self.forward_rows(
+            rows,
+            None,
+            Some(images),
+            mode,
+            "a scoring forward pass needs at least one token",
+        )?
+        .into_logits(mode.readout)
+    }
+
     /// The batched scoring pass with `steering` added to the residual stream
     /// of the frozen model and no autograd tape: how far a fixed artifact
     /// moves the model's log-probabilities, read without training anything.
@@ -59,6 +102,7 @@ impl Runtime {
         self.forward_rows(
             rows,
             Some(steering),
+            None,
             mode,
             "a scoring forward pass needs at least one token",
         )?
@@ -72,15 +116,59 @@ impl Runtime {
             .forward_rows(
                 rows,
                 None,
+                None,
                 Mode::REWARD,
                 "a reward forward pass needs at least one token",
             )?
             .hidden)
     }
 
+    /// [`Runtime::forward_hidden_rows`] with `images` in the pass's cache.
+    pub fn forward_hidden_image_rows(&self, rows: &[&[u32]], images: Images) -> Result<Tensor> {
+        Ok(self
+            .forward_rows(
+                rows,
+                None,
+                Some(images),
+                Mode::REWARD,
+                "a reward forward pass needs at least one token",
+            )?
+            .hidden)
+    }
+
+    /// The same batched residual stream with no autograd tape, for a reward
+    /// model judging several sequences at once (`forward_hidden_scored`'s
+    /// pass over many rows).
+    pub fn forward_hidden_scored_rows(&self, rows: &[&[u32]]) -> Result<Tensor> {
+        Ok(self
+            .forward_rows(
+                rows,
+                None,
+                None,
+                Mode::JUDGE,
+                "a scoring forward pass needs at least one token",
+            )?
+            .hidden)
+    }
+
+    /// [`Runtime::forward_hidden_scored_rows`] with `images` in the pass's
+    /// cache: a reward model trained on pairs with images judging
+    /// completions after their prompt's images.
+    pub fn forward_hidden_scored_image_rows(&self, rows: &[&[u32]], images: Images) -> Result<Tensor> {
+        Ok(self
+            .forward_rows(
+                rows,
+                None,
+                Some(images),
+                Mode::JUDGE,
+                "a scoring forward pass needs at least one token",
+            )?
+            .hidden)
+    }
+
     /// The batched equivalent of `logits`, which must produce logits too.
     fn row_logits(&self, rows: &[&[u32]], mode: Mode, empty: &str) -> Result<Tensor> {
-        self.forward_rows(rows, None, mode, empty)?.into_logits(mode.readout)
+        self.forward_rows(rows, None, None, mode, empty)?.into_logits(mode.readout)
     }
 
     /// The body every batched forward shares: many right-padded sequences, no
@@ -95,6 +183,7 @@ impl Runtime {
         &self,
         rows: &[&[u32]],
         steering: Option<&SteeringPlan>,
+        images: Option<Images>,
         mode: Mode,
         empty: &str,
     ) -> Result<ForwardOutput> {
@@ -120,6 +209,55 @@ impl Runtime {
         }
         let input = Tensor::from_vec(flat, (rows.len(), width), &self.device)?;
         let mut cache = self.cache(model, false)?;
+        if let Some(images) = images {
+            cache.set_images(images);
+        }
         Ok(model.forward_batch(&input, &lengths, &mut cache, steering, mode)?)
+    }
+
+    /// Why this model cannot read packed rows, as `ster.tune.settings`'s
+    /// `pack-unfit` names it; `None` when it can.
+    pub fn packing_unfit(&self) -> Option<&'static str> {
+        match self.model.causal(super::WHOLE_SEQUENCE) {
+            Ok(model) => model.packing_unfit(),
+            // discarded: a model that does not load reads its parts apart, as the answer says
+            Err(_) => Some("its encoder and decoder read the prompt and the answer apart"),
+        }
+    }
+
+    /// One differentiable forward over `packed`, rows that each lay several
+    /// sequences end to end (`packed[row]` the row's sequences, in order),
+    /// each attending only within itself: the logits `[1, n, vocab]` of
+    /// every sequence, in the order given, each as its own pass would give
+    /// them. Every caller checked [`Runtime::packing_unfit`] first.
+    pub fn forward_train_packed(&self, packed: &[Vec<&[u32]>]) -> Result<Vec<Tensor>> {
+        let model = self.model.causal(super::WHOLE_SEQUENCE)?;
+        let segments: Vec<Vec<usize>> = packed.iter().map(|row| row.iter().map(|sequence| sequence.len()).collect()).collect();
+        let lengths: Vec<usize> = segments.iter().map(|row| row.iter().sum()).collect();
+        let Some(width) = lengths.iter().copied().max().filter(|_| segments.iter().flatten().all(|length| *length > 0)) else {
+            return Err(crate::failures::refuse(
+                &crate::failures::model::decoder::ROWS_EMPTY,
+                &[("pass", "a packed training pass needs sequences of at least one token"), ("lengths", &format!("{segments:?}"))],
+            ));
+        };
+        let mut flat = Vec::with_capacity(packed.len() * width);
+        for (row, length) in packed.iter().zip(&lengths) {
+            for sequence in row {
+                flat.extend_from_slice(sequence);
+            }
+            flat.resize(flat.len() + width - length, 0);
+        }
+        let input = Tensor::from_vec(flat, (packed.len(), width), &self.device)?;
+        let mut cache = self.cache(model, false)?;
+        let logits = model.forward_packed(&input, &segments, &mut cache, Mode::TRAIN)?.into_logits(Mode::TRAIN.readout)?;
+        let mut each = Vec::with_capacity(segments.iter().map(Vec::len).sum());
+        for (row, lengths) in segments.iter().enumerate() {
+            let mut start = 0;
+            for &length in lengths {
+                each.push(logits.narrow(0, row, 1)?.narrow(1, start, length)?);
+                start += length;
+            }
+        }
+        Ok(each)
     }
 }

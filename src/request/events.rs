@@ -3,7 +3,7 @@
 
 use std::io::{self, Write};
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 
 use ster::failures::{declared, exit_code, file, refuse as refused, request::EVENT_UNWRITTEN};
 
@@ -19,7 +19,7 @@ pub(super) const REFUSED: i32 = 2;
 
 /// A job that failed while it ran: its refusal on a log event, and `document`
 /// as the failed result, carrying the declared cause when one refused it.
-pub(super) fn failed(mut document: Value, error: &anyhow::Error) -> i32 {
+pub(super) fn failed(mut document: Value, error: &wisent_errors::Fault) -> i32 {
     emit_log(&format!("error: {error:#}\n"));
     if let (Some(declared), Some(fields)) = (declared(error), document.as_object_mut()) {
         fields.insert("cause".to_owned(), declared.summary());
@@ -30,7 +30,7 @@ pub(super) fn failed(mut document: Value, error: &anyhow::Error) -> i32 {
 
 /// A request refused before anything ran: its sentence and the cause that
 /// declares it.
-pub(super) fn refuse(refusal: &anyhow::Error) -> i32 {
+pub(super) fn refuse(refusal: &wisent_errors::Fault) -> i32 {
     let mut document = json!({"error": format!("{refusal:#}")});
     if let (Some(declared), Some(fields)) = (declared(refusal), document.as_object_mut()) {
         fields.insert("cause".to_owned(), declared.summary());

@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use anyhow::Result;
-use candle_core::{Device, Tensor};
-use rand::{SeedableRng, rngs::StdRng};
-use rand_distr::{Distribution, Normal};
+use wisent_errors::Fallible as Result;
+use tensory::{Device, Tensor};
+use los::{SeedableRng, rngs::StdRng};
+use los::{Distribution, Normal};
 
 use crate::failures::{
     fixture::{
@@ -19,7 +19,7 @@ use super::spec::Resolved;
 
 /// The refusal of tensor `name` of `shape` and `count` values this host
 /// cannot build, the allocator's answer `error`.
-fn unbuilt(name: &str, shape: &str, count: &str, error: &dyn std::fmt::Display) -> anyhow::Error {
+fn unbuilt(name: &str, shape: &str, count: &str, error: &dyn std::fmt::Display) -> wisent_errors::Fault {
     refuse(
         &TENSOR_UNBUILT,
         &[

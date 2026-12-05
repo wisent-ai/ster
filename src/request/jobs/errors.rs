@@ -1,8 +1,8 @@
 //! Reading the failure catalogue: the same documents `ster errors list` and
 //! `ster errors show` print.
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use super::super::requests::{ErrorsListRequest, ErrorsShowRequest};
 

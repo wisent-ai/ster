@@ -1,6 +1,8 @@
 //! Gemma 4.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Activation, Architecture, ExpertLayout, GlobalAttention, Names, PerLayerInputSpec, QueryKeyNorm,
@@ -44,7 +46,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["use_bidirectional_attention"],
-                    "{} declares use_bidirectional_attention \"all\", so every token sees the whole sequence; Ster runs causal decoders only",
+                    "{} declares use_bidirectional_attention \"all\", so every token sees the whole sequence; {NAME} runs causal decoders only",
                     path.display()
                 );
             }
@@ -53,7 +55,7 @@ pub(in crate::runtime::load::family) fn configure(
                     Unimplemented,
                     in raw,
                     ["use_double_wide_mlp"],
-                    "{} declares use_double_wide_mlp, a doubled feed-forward on the key-value-sharing layers; Ster builds every Gemma 4 feed-forward intermediate_size wide",
+                    "{} declares use_double_wide_mlp, a doubled feed-forward on the key-value-sharing layers; {NAME} builds every Gemma 4 feed-forward intermediate_size wide",
                     path.display()
                 );
             }
@@ -159,7 +161,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

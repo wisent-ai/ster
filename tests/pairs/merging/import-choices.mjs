@@ -1,4 +1,4 @@
-// Real test of `ster pairs import --benchmark choices` through the built
+// Real test of the program's `pairs import --benchmark choices` through the built
 // binary, on multiple-choice rows it writes under this run's directory in the
 // shapes ARC (labels) and HellaSwag (an index held as text) publish.
 //
@@ -12,19 +12,21 @@
 // status and output go to the run's report.json. The seed is this run's
 // process id, so any incorrect choice of the row is accepted as a negative.
 //
-// Usage: STER=.build/kompilator/debug/ster node tests/pairs/merging/import-choices.mjs
+// Usage: <the binary variable>=.build/kompilator/debug/<program> node tests/pairs/merging/import-choices.mjs
+import { BINARY_VARIABLE } from "../../support/names.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PROGRAM } from "../../support/names.mjs";
 
 function required(name, why) {
   const value = process.env[name];
   assert.ok(value, `${name} is required: ${why}`);
   return value;
 }
-const binary = required('STER', 'the built ster binary this test runs, e.g. .build/kompilator/debug/ster');
+const binary = required(BINARY_VARIABLE, `the built ${PROGRAM} binary this test runs, e.g. .build/kompilator/debug/${PROGRAM}`);
 // The status a program that succeeded exits with, measured on this machine
 // from `true` rather than asked of whoever runs the test.
 const successExit = spawnSync('true').status;

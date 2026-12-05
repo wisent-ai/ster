@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::runtime::load::family::read::{list, stated, text, whole_or};
 
@@ -25,7 +25,7 @@ pub(in crate::runtime::load::family) fn step3p5_keys(raw: &mut Value, path: &Pat
             break;
         }
     }
-    let sliding_other = match stated::<&serde_json::Map<String, Value>>(
+    let sliding_other = match stated::<&dane::Map<String, Value>>(
         raw,
         "attention_other_setting",
         path,

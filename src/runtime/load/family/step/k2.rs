@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use candle_transformers::models::llama::LlamaConfig;
-use serde_json::Value;
-use {crate::failures::model::Stated, anyhow::Result};
+use crate::names::NAME;
+
+use transformatory::models::llama::LlamaConfig;
+use dane::Value;
+use {crate::failures::model::Stated, wisent_errors::Fallible as Result};
 
 use crate::model::{
     Architecture, ExpertLayout, GateFunction, MixtureOfExperts, Scoring, SharedExpert, SharedForm,
@@ -55,7 +57,7 @@ pub(in crate::runtime::load::family) fn per_kind(
                 Unimplemented,
                 in raw,
                 [key, "layer_types"],
-                "{} lists more than one {key} value for its {} layers; Ster gives each attention kind one",
+                "{} lists more than one {key} value for its {} layers; {NAME} gives each attention kind one",
                 path.display(),
                 if slot == 1 {
                     "sliding-window"
@@ -95,7 +97,7 @@ pub(in crate::runtime::load::family) fn k2_horizon(
             Unimplemented,
             in raw,
             ["rope_head_dim", "head_dim"],
-            "{} rotates {rotated} of {head_dim} channels per head (rope_head_dim), interleaved through the head; Ster rotates whole K2-Horizon heads only",
+            "{} rotates {rotated} of {head_dim} channels per head (rope_head_dim), interleaved through the head; {NAME} rotates whole K2-Horizon heads only",
             path.display()
         );
     }
@@ -104,7 +106,7 @@ pub(in crate::runtime::load::family) fn k2_horizon(
             Unimplemented,
             in raw,
             ["query_key_norm"],
-            "{} declares query_key_norm, one scale per channel of every head; Ster implements K2-Horizon without query and key norms",
+            "{} declares query_key_norm, one scale per channel of every head; {NAME} implements K2-Horizon without query and key norms",
             path.display()
         );
     }
@@ -130,7 +132,7 @@ pub(in crate::runtime::load::family) fn k2_horizon(
             Unimplemented,
             in raw,
             ["attention_gate_func"],
-            "{} declares attention_gate_func {other:?}; Ster implements silu and softplus",
+            "{} declares attention_gate_func {other:?}; {NAME} implements silu and softplus",
             path.display()
         ),
     };
@@ -144,7 +146,7 @@ pub(in crate::runtime::load::family) fn k2_horizon(
             Unimplemented,
             in raw,
             ["router_score_func"],
-            "{} declares router_score_func {other:?}; Ster implements softmax and sigmoid expert scores",
+            "{} declares router_score_func {other:?}; {NAME} implements softmax and sigmoid expert scores",
             path.display()
         ),
     };

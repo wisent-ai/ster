@@ -12,7 +12,7 @@ forwarding the declared prompt. Reading the tokenizer declaration is on
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/model-fixture.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -280,11 +280,11 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 ### `ster.model.fixture.file-unwritten`
 
 - **What failed:** writing fixture {what} {path}
-- **Cause:** the disk refused the write after the output directory was created: it is full or read-only, or the directory was removed meanwhile
+- **Cause:** the disk refused the write after the output directory was created: it is full or read-only, the file passes this process's file-size limit, or the directory was removed meanwhile
 - **Observed state shown:** {bytes} bytes to write; error kind {kind}; the system answered: {error}
-- **Fix:** free space on the disk holding {path}, or choose an output on another disk, and run the command again
+- **Fix:** free space on the disk holding {path}, raise this process's file-size limit (`ulimit -f` shows it), or choose an output on another disk, and run the command again
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::a_write_the_disk_refuses_is_refused`
+- **Test:** `tests/models/fixture_limits.sh::a_write_the_disk_refuses_is_refused`
 
 <a id="ster-model-fixture-sample-not-finite"></a>
 
@@ -306,7 +306,7 @@ Started through: `ster model fixture create`, `ster request model/fixture/create
 - **Observed state shown:** {name}: shape {shape}, {count} values; the allocator answered: {error}
 - **Fix:** lower hidden_size, intermediate_size, vocab_size or the head counts in the config; a fixture is meant to be small
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/fixture.sh::a_tensor_past_the_host_is_refused`
+- **Test:** `tests/models/fixture_limits.sh::a_tensor_past_the_host_is_refused`
 
 <a id="ster-model-fixture-verification-width"></a>
 

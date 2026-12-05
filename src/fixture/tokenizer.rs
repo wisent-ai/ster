@@ -4,8 +4,8 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
-use tokenizers::Tokenizer;
+use wisent_errors::Fallible as Result;
+use tokenizery::Tokenizer;
 
 use crate::failures::{
     fixture::{declaration as causes, read_refusal},

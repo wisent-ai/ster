@@ -4,9 +4,10 @@ import { dirname, join, resolve } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../qualification/runtime.mjs';
 import { nativeDocument } from '../qualification/inputs.mjs';
 import { float32Tensors } from '../qualification/tensors.mjs';
+import { ENVIRONMENT_PREFIX } from "../support/names.mjs";
 
 await qualify('fixture', async run => {
-    const declaration = realpathSync(run.input('STER_TEST_MODEL_SPEC'));
+    const declaration = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_MODEL_SPEC`));
     const declarationBytes = readFileSync(declaration);
     const spec = JSON.parse(declarationBytes);
     const nativeSpec = nativeDocument(declarationBytes, declaration);

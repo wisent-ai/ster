@@ -1,8 +1,8 @@
 //! Layouts that stack every expert in a few tensors as a projection stores
 //! them, so each expert is a view of its slice, not a copy.
 
-use candle_core::Tensor;
-use candle_nn::{Linear, VarBuilder, linear_no_bias};
+use tensory::Tensor;
+use neurony::{Linear, VarBuilder, linear_no_bias};
 
 use crate::model::MixtureOfExperts;
 
@@ -16,9 +16,9 @@ pub(super) fn gate_up_rows(
     down: &Tensor,
     count: usize,
     intermediate: usize,
-) -> candle_core::Result<Vec<Expert>> {
+) -> tensory::Result<Vec<Expert>> {
     (0..count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             let rows = gate_up.get(expert)?;
             Ok(Expert {
                 gate: Some(Linear::new(rows.narrow(0, 0, intermediate)?, None)),
@@ -36,21 +36,21 @@ pub(super) fn step3(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("moe");
     let gate = block.get((count, intermediate, hidden), "gate_proj.weight")?;
     let up = block.get((count, intermediate, hidden), "up_proj.weight")?;
     let down = block.get((count, hidden, intermediate), "down_proj.weight")?;
     let experts = (0..count)
-        .map(|expert| -> candle_core::Result<Expert> {
+        .map(|expert| -> tensory::Result<Expert> {
             Ok(Expert {
                 gate: Some(Linear::new(gate.get(expert)?, None)),
                 up: Linear::new(up.get(expert)?, None),
                 down: Some(Linear::new(down.get(expert)?, None)),
             })
         })
-        .collect::<candle_core::Result<Vec<_>>>()?;
+        .collect::<tensory::Result<Vec<_>>>()?;
     Ok((linear_no_bias(hidden, count, block.pp("gate"))?, experts))
 }
 
@@ -61,7 +61,7 @@ pub(super) fn granite(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("block_sparse_moe");
     let input = block.get((count, 2 * intermediate, hidden), "input_linear.weight")?;
@@ -80,7 +80,7 @@ pub(super) fn gemma4(
     builder: &VarBuilder<'_>,
     hidden: usize,
     spec: &MixtureOfExperts,
-) -> candle_core::Result<(Linear, Vec<Expert>)> {
+) -> tensory::Result<(Linear, Vec<Expert>)> {
     let (count, intermediate) = (spec.count, spec.intermediate);
     let block = builder.pp("experts");
     let gate_up = block.get((count, 2 * intermediate, hidden), "gate_up_proj")?;

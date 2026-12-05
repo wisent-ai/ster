@@ -11,7 +11,7 @@ is on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/chat.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -19,7 +19,7 @@ differs from it.
 
 read a checkpoint's chat template from chat_template.jinja or its tokenizer config, compile it, and render turns through it when the run applies it
 
-Started through: run only by the functionalities that use it. Uses: `ster.model.tokenizer`. Failure catalogue `ster.chat.template`: 9 declared cause(s) of its own.
+Started through: run only by the functionalities that use it. Uses: `ster.model.tokenizer`. Failure catalogue `ster.chat.template`: 11 declared cause(s) of its own.
 
 <a id="ster-chat-template-mode-unknown"></a>
 
@@ -119,3 +119,25 @@ Started through: run only by the functionalities that use it. Uses: `ster.model.
 - **Fix:** train with --chat-template off, or use the checkpoint's own template
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/chat/template.sh::a_template_that_rewrites_the_prompt_is_refused`
+
+<a id="ster-chat-template-turns-unstable"></a>
+
+### `ster.chat.template.turns-unstable`
+
+- **What failed:** cutting a conversation into its assistant turns
+- **Cause:** the template renders assistant turn {turn} differently once later turns follow it, so its tokens cannot be cut out of the whole conversation
+- **Observed state shown:** the conversation closed after turn {turn} renders to {closed} bytes and the whole conversation to {full}; they agree on the first {agreed}
+- **Fix:** write each assistant turn as its own example, its earlier turns as they render after it, or train with --chat-template off
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/chat/template.sh::a_template_that_rewrites_earlier_turns_is_refused`
+
+<a id="ster-chat-template-reasoning-loss-unknown"></a>
+
+### `ster.chat.template.reasoning-loss-unknown`
+
+- **What failed:** reading the reasoning loss
+- **Cause:** unknown reasoning loss {value}; expected keep or mask
+- **Observed state shown:** --reasoning-loss {value}
+- **Fix:** give --reasoning-loss keep or mask
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/chat/template.sh::an_unknown_reasoning_loss_is_refused`

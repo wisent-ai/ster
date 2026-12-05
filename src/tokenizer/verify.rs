@@ -2,8 +2,8 @@
 //! encode the declaration's verification text, check every encoded token
 //! against the vocabulary's own identity for it, and decode the ids back.
 
-use anyhow::Result;
-use tokenizers::Tokenizer;
+use wisent_errors::Fallible as Result;
+use tokenizery::Tokenizer;
 use wisent_errors::Cause;
 
 use super::{VerificationReport, declaration::Verification};

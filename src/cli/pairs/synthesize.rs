@@ -6,9 +6,9 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::{Args, ValueEnum};
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::{Arguments, Choice};
+use dane::json;
 use ster::{
     ChatChoice, DeviceChoice, GenerationOptions, Precision, Runtime,
     failures::{pairs::synthesize, refuse},
@@ -17,7 +17,7 @@ use ster::{
 };
 
 /// Where the pair text comes from.
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, Choice)]
 pub(super) enum GeneratorKind {
     /// A model this machine loads.
     Local,
@@ -25,7 +25,7 @@ pub(super) enum GeneratorKind {
     Brama,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Arguments)]
 pub(super) struct SynthesizeArgs {
     /// Where the pair text comes from: local or brama. Steering always
     /// needs a local model; writing pairs does not, so this route may be
@@ -44,12 +44,13 @@ pub(super) struct SynthesizeArgs {
     /// Immutable Hugging Face revision; defaults to main.
     #[arg(long)]
     revision: Option<String>,
-    /// Runtime device: cpu, metal, or cuda; an unknown one is a usage error.
+    /// Runtime device: cpu, metal, cuda (the first GPU) or cuda:N (the GPU
+    /// at N, counted from 0); an unknown one is a usage error.
     #[arg(long, default_value = "cpu", value_parser = DeviceChoice::parse)]
     device: DeviceChoice,
     /// Dtype the local generator's base weights are mapped at: f32, f16,
     /// or bf16. Ignored by --generator brama, which loads no weights.
-    /// bf16 needs --device metal.
+    /// bf16 needs --device metal or cuda.
     #[arg(long, default_value = "f32", value_parser = Precision::parse)]
     precision: Precision,
     /// auto asks the local generator through the model's own chat
@@ -75,9 +76,7 @@ pub(super) struct SynthesizeArgs {
     /// Skip the opposite-trait generation step and use this text.
     #[arg(long)]
     opposite: Option<String>,
-    /// Attempt budget is count times this multiplier; Ster assumes none.
-    /// Above zero; clap refuses a zero by name.
-    #[arg(long)]
+    #[arg(long, help = concat!("Attempt budget is count times this multiplier; ", ster::own_name!(), " assumes none. Above zero; clap refuses a zero by name"))]
     retry_multiplier: NonZeroUsize,
     /// SimHash Hamming distance below which two pairs count as near-duplicates.
     #[arg(long)]
@@ -110,6 +109,7 @@ pub(super) fn run(args: SynthesizeArgs) -> Result<()> {
             temperature: args.temperature,
             top_p: Some(args.top_p),
             seed: args.seed,
+            shaping: ster::Shaping::NONE,
         },
     };
     // Every setting is checked before a model loads or a route is asked.

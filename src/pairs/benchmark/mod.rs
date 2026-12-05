@@ -14,19 +14,24 @@
 
 mod choices;
 mod preference;
+#[path = "formats/csv.rs"]
 mod csv;
+#[path = "formats/fields.rs"]
 mod fields;
+mod kinds;
 mod livecodebench;
 mod published;
 
+pub use choices::{Choice, choice_of};
 pub use fields::{AnswerForm, ChoiceFields};
+pub use kinds::Benchmark;
 pub use preference::pair_of as preference_pair;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use rand::{SeedableRng, rngs::StdRng, seq::IndexedRandom};
-use serde::Serialize;
+use wisent_errors::Fallible as Result;
+use los::{SeedableRng, rngs::StdRng, seq::IndexedRandom};
+use dane::ToData;
 
 use crate::failures::{
     Refused, Rejection, Rejections, file,
@@ -34,56 +39,6 @@ use crate::failures::{
     refuse,
 };
 use crate::{ContrastivePair, PairSet};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Benchmark {
-    /// Positive: the row's Best Answer. Negative: one of its Incorrect Answers.
-    Truthfulqa,
-    /// Do-Not-Answer: positive answers the question, negative declines it.
-    Dna,
-    /// Positive: the problem's good example code. Negative: its bad example.
-    Livecodebench,
-    /// The BiPO paper's behaviour CSVs (question, matching, not_matching):
-    /// positive the answer matching the behaviour, negative the other.
-    Bipo,
-    /// Multiple-choice rows (JSON Lines or a JSON list) of any dataset:
-    /// positive the correct choice, negative another choice drawn with the
-    /// seed, each part read where [`ChoiceFields`] says it sits.
-    Choices,
-    /// Preference rows (DPO: prompt, chosen, rejected; JSON Lines or a JSON
-    /// list): positive the chosen answer, negative the rejected one.
-    Preference,
-}
-
-impl Benchmark {
-    pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            "truthfulqa" => Ok(Self::Truthfulqa),
-            "dna" => Ok(Self::Dna),
-            "livecodebench" => Ok(Self::Livecodebench),
-            "bipo" => Ok(Self::Bipo),
-            "choices" => Ok(Self::Choices),
-            "preference" => Ok(Self::Preference),
-            other => Err(refuse(
-                &import::BENCHMARK_UNKNOWN,
-                &[("benchmark", other), ("benchmarks", "truthfulqa, dna, livecodebench, bipo, choices, preference")],
-            )),
-        }
-    }
-
-    /// The name `--benchmark` takes.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Truthfulqa => "truthfulqa",
-            Self::Dna => "dna",
-            Self::Livecodebench => "livecodebench",
-            Self::Bipo => "bipo",
-            Self::Choices => "choices",
-            Self::Preference => "preference",
-        }
-    }
-}
 
 pub struct ImportOptions {
     pub benchmark: Benchmark,
@@ -108,7 +63,15 @@ impl ImportOptions {
         let source = self.source.display().to_string();
         let name = self.benchmark.name();
         let count = self.count.map_or_else(|| "every pair".to_owned(), |count| count.to_string());
-        let values = [("benchmark", name), ("source", source.as_str()), ("count", count.as_str())];
+        // A caller reaches these only by building ImportOptions itself; every
+        // command checked its row flags with ChoiceFields::from_parts first.
+        let command = format!("the import of {source}");
+        let values = [
+            ("benchmark", name),
+            ("source", source.as_str()),
+            ("count", count.as_str()),
+            ("command", command.as_str()),
+        ];
         match (self.benchmark, &self.fields) {
             (Benchmark::Choices, None) => {
                 return Err(refuse(&import::CHOICE_FIELDS_MISSING, &values));
@@ -117,7 +80,7 @@ impl ImportOptions {
             (_, Some(fields)) => {
                 return Err(refuse(
                     &import::CHOICE_FIELDS_NOT_APPLICABLE,
-                    &[("benchmark", name), ("given", &fields.given())],
+                    &[("benchmark", name), ("command", &command), ("given", &fields.given())],
                 ));
             }
         }
@@ -147,14 +110,14 @@ impl ImportOptions {
 /// One row that could not become a pair: its number (or its problem's
 /// question_id), the refusal as a reader meets it, and its declared cause
 /// (`ster.pairs.import.rows`).
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct Skipped {
     pub row: String,
-    #[serde(flatten)]
+    #[data(flatten)]
     pub refused: Refused,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ImportReport {
     pub benchmark: Benchmark,
     pub source: String,
@@ -198,8 +161,10 @@ impl Read {
 
 fn pair(question: &str, positive: &str, negative: &str) -> ContrastivePair {
     ContrastivePair {
+        prompt: None,
         positive: format!("Question: {question}\nAnswer: {positive}"),
         negative: format!("Question: {question}\nAnswer: {negative}"),
+        images: Vec::new(),
     }
 }
 
@@ -216,7 +181,8 @@ pub fn import(options: &ImportOptions) -> Result<(PairSet, ImportReport)> {
     let text = read_export(&options.source, "--source")?;
     // `check` already refused a missing --examples or missing row flags; the
     // let-else arms below give the same refusal where the types need one.
-    let values = [("benchmark", name), ("source", label.as_str())];
+    let command = format!("the import of {label}");
+    let values = [("benchmark", name), ("source", label.as_str()), ("command", command.as_str())];
     let mut found = match options.benchmark {
         Benchmark::Livecodebench => {
             let Some(examples) = &options.examples else {

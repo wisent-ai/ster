@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::{CommandFactory, Subcommand};
+use wisent_errors::Fallible as Result;
+use argumenty::{CommandLine, Verbs};
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Verbs)]
 pub(super) enum ErrorsCommand {
     /// Print every functionality: the entries that start it, what it uses,
     /// and every cause it declares with its code, exit status, test and
@@ -23,8 +23,7 @@ pub(super) enum ErrorsCommand {
     /// Print one functionality's causes and every cause it meets through the
     /// functionalities it uses.
     Show {
-        /// The functionality's id, as `ster errors list` prints it, e.g.
-        /// ster.workspace.import.
+        #[arg(help = concat!("The functionality's id, as `", ster::own_program!(), " errors list` prints it, e.g. ster.workspace.import"))]
         functionality: String,
     },
     /// Check every declaration, every declared test this checkout holds, and
@@ -84,7 +83,7 @@ fn commands() -> Vec<String> {
     paths
 }
 
-fn leaves(command: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
+fn leaves(command: &argumenty::Command, prefix: &str, paths: &mut Vec<String>) {
     for subcommand in command.get_subcommands() {
         let name = subcommand.get_name();
         let path = if prefix.is_empty() {

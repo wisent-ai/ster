@@ -1,6 +1,6 @@
 //! How `ster errors` itself fails.
 
-use serde_json::{Value, json};
+use dane::{Value, json};
 use wisent_errors::{Cause, Code, Operation};
 
 use super::{DOCS as ERRORS_DOCS, FAILURE_EXIT, operations, refuse};
@@ -26,9 +26,9 @@ pub(super) static FUNCTIONALITY_UNKNOWN: Cause = Cause {
     usage: true,
     exit: None,
     failed: "showing the failure catalogue of {id}",
-    cause: "no functionality of this ster declares a catalogue under {id}",
+    cause: concat!("no functionality of this ", crate::own_program!(), " declares a catalogue under {id}"),
     observed: "declared functionalities: {declared}",
-    remedy: "name one of the declared functionalities; `ster errors list` prints them",
+    remedy: concat!("name one of the declared functionalities; `", crate::own_program!(), " errors list` prints them"),
     test: "tests/errors/catalogue.sh::show_refuses_an_undeclared_functionality",
 };
 
@@ -63,14 +63,14 @@ pub(super) static FINDINGS: Cause = Cause {
 pub(super) static ERRORS: Operation = Operation {
     id: "ster.errors",
     entries: &[
-        "ster errors list",
-        "ster errors show",
-        "ster errors check",
-        "ster request errors/list",
-        "ster request errors/show",
+        concat!(crate::own_program!(), " errors list"),
+        concat!(crate::own_program!(), " errors show"),
+        concat!(crate::own_program!(), " errors check"),
+        concat!(crate::own_program!(), " request errors/list"),
+        concat!(crate::own_program!(), " request errors/show"),
     ],
     uses: &[&super::file::FILE],
-    summary: "list, show and check every declared way a Ster functionality fails",
+    summary: concat!("list, show and check every declared way a ", crate::own_name!(), " functionality fails"),
     docs: DOCS,
     warnings: &[],
     causes: &[
@@ -84,7 +84,7 @@ pub(super) static ERRORS: Operation = Operation {
 pub(super) static OPERATIONS: &[&Operation] = &[&ERRORS];
 
 /// The functionality `id` names, or the refusal listing the declared ones.
-fn named(id: &str) -> anyhow::Result<&'static Operation> {
+fn named(id: &str) -> wisent_errors::Fallible<&'static Operation> {
     let operations = operations();
     match operations.iter().find(|operation| operation.id == id) {
         Some(operation) => Ok(*operation),
@@ -102,21 +102,21 @@ fn named(id: &str) -> anyhow::Result<&'static Operation> {
     }
 }
 
-fn document(operation: &Operation) -> anyhow::Result<Value> {
+fn document(operation: &Operation) -> wisent_errors::Fallible<Value> {
     // wisent_errors' `Operation::to_json` is `format!("{{\"operation\":{},
     // ...}}", escape(self.id), ...)` over the catalogue's static strings,
     // every one passed through `escape`, so its text is always a document.
-    Ok(serde_json::from_str(&operation.to_json(FAILURE_EXIT))
+    Ok(dane::from_str(&operation.to_json(FAILURE_EXIT))
         .expect("Operation::to_json writes a JSON document"))
 }
 
 /// `ster errors list`: every functionality with its entries, what it uses
 /// and the causes it declares.
-pub fn list() -> anyhow::Result<Value> {
+pub fn list() -> wisent_errors::Fallible<Value> {
     let operations = operations()
         .into_iter()
         .map(document)
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect::<wisent_errors::Fallible<Vec<_>>>()?;
     Ok(json!({"docs": ERRORS_DOCS, "functionalities": operations}))
 }
 
@@ -124,7 +124,7 @@ pub fn list() -> anyhow::Result<Value> {
 /// path such as docs/guide/errors/workspace.md), or of every functionality
 /// without one, in declaration order: what each area page holds below its
 /// generated-section marker.
-pub fn markdown(page: Option<&str>) -> anyhow::Result<String> {
+pub fn markdown(page: Option<&str>) -> wisent_errors::Fallible<String> {
     let all = operations();
     let listed: Vec<&Operation> = all
         .iter()
@@ -152,11 +152,11 @@ pub fn markdown(page: Option<&str>) -> anyhow::Result<String> {
 }
 
 /// What every area page's address starts with: the repository's blob root.
-const PAGES: &str = "https://github.com/wisent-ai/ster/blob/main/";
+const PAGES: &str = concat!("https://github.com/", crate::own_owner_repository!(), "/blob/main/");
 
 /// `ster errors show <functionality>`: its own causes and every cause it
 /// meets through the functionalities it uses.
-pub fn show(id: &str) -> anyhow::Result<Value> {
+pub fn show(id: &str) -> wisent_errors::Fallible<Value> {
     let operation = named(id)?;
     let met: Vec<Value> = operation
         .met()

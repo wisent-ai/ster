@@ -6,8 +6,10 @@ pub(in crate::runtime::load::family) mod scaling;
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::runtime::load::family::read::{number, number_or, stated, whole, within, within_or};
 
@@ -26,11 +28,11 @@ pub(in crate::runtime::load) fn take_rope_scaling(
     raw: &mut Value,
     path: &Path,
 ) -> Result<Option<Value>> {
-    let per_type = stated::<&serde_json::Map<String, Value>>(raw, "rope_parameters", path)?
+    let per_type = stated::<&dane::Map<String, Value>>(raw, "rope_parameters", path)?
         .filter(|parameters| parameters.contains_key("full_attention"))
         .map(|parameters| Value::Object(parameters.clone()));
     if let Some(per_type) = per_type {
-        let sliding = stated::<&serde_json::Map<String, Value>>(
+        let sliding = stated::<&dane::Map<String, Value>>(
             raw,
             "rope_parameters.sliding_attention",
             path,
@@ -43,7 +45,7 @@ pub(in crate::runtime::load) fn take_rope_scaling(
                     Unimplemented,
                     in raw,
                     ["rope_parameters.sliding_attention"],
-                    "{} scales its sliding_attention rotation ({kind:?}); Ster scales only the full-attention layers' rotation",
+                    "{} scales its sliding_attention rotation ({kind:?}); {NAME} scales only the full-attention layers' rotation",
                     path.display()
                 );
             }
@@ -70,7 +72,7 @@ pub(in crate::runtime::load) fn take_rope_scaling(
         }
         // Chunked layers (Rnj-1.5) rotate by the global table, so their
         // stated rotation must be the full-attention one.
-        let chunked = stated::<&serde_json::Map<String, Value>>(
+        let chunked = stated::<&dane::Map<String, Value>>(
             raw,
             "rope_parameters.chunked_attention",
             path,
@@ -81,7 +83,7 @@ pub(in crate::runtime::load) fn take_rope_scaling(
                 Unimplemented,
                 in raw,
                 ["rope_parameters.chunked_attention", "rope_parameters.full_attention"],
-                "{} rotates its chunked_attention layers unlike its full_attention layers; Ster rotates both by the full-attention rotation",
+                "{} rotates its chunked_attention layers unlike its full_attention layers; {NAME} rotates both by the full-attention rotation",
                 path.display()
             );
         }
@@ -91,7 +93,7 @@ pub(in crate::runtime::load) fn take_rope_scaling(
             object.insert("rope_parameters".to_owned(), full);
         }
     }
-    if stated::<&serde_json::Map<String, Value>>(raw, "rope_parameters", path)?.is_some() {
+    if stated::<&dane::Map<String, Value>>(raw, "rope_parameters", path)?.is_some() {
         let parameters = raw["rope_parameters"].clone();
         let kind = scaling_kind(&parameters, "rope_parameters", path)?;
         let scaled = !matches!(kind, "default" | "");
@@ -168,7 +170,7 @@ pub(in crate::runtime::load) fn take_rope_scaling(
             Unimplemented,
             in raw,
             ["rope_scaling"],
-            "{} declares rope_scaling {other:?}; Ster implements llama3, linear, longrope, yarn, deepseek_yarn, telechat3-yarn, proportional and dynamic rotary scaling",
+            "{} declares rope_scaling {other:?}; {NAME} implements llama3, linear, longrope, yarn, deepseek_yarn, telechat3-yarn, proportional and dynamic rotary scaling",
             path.display()
         ),
     }

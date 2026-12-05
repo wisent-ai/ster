@@ -1,7 +1,7 @@
 //! T5's pre-normalized self-attention, decoder cross-attention and feed-forward.
 
-use candle_core::{DType, Tensor};
-use candle_nn::{Linear, VarBuilder, kv_cache::KvCache, linear_no_bias};
+use tensory::{DType, Tensor};
+use neurony::{Linear, VarBuilder, kv_cache::KvCache, linear_no_bias};
 
 use crate::{
     lora::{Adapter, Adapters, Target},
@@ -40,7 +40,7 @@ impl Block {
         layer: usize,
         decoder: bool,
         adapters: &Adapters,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let site = decoder.then_some((layer, adapters));
         let self_layer = builder.pp("layer.0");
         let attention = Attention::load(self_layer.pp("SelfAttention"), config, site)?;
@@ -71,7 +71,7 @@ impl Block {
         })
     }
 
-    pub fn cross_memory(&self, encoder: &Tensor) -> candle_core::Result<KeyValue> {
+    pub fn cross_memory(&self, encoder: &Tensor) -> tensory::Result<KeyValue> {
         let Some((attention, _)) = &self.cross else {
             return Err(crate::failures::model::t5::inconsistent_candle(
                 &crate::failures::model::t5::CROSS_MISPLACED,
@@ -90,7 +90,7 @@ impl Block {
         encoder: Option<(&KeyValue, Option<&Tensor>)>,
         cache: Option<&mut KvCache>,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let normed = self.attention_norm.forward(hidden, mode.pass)?;
         let attended = self
             .attention
@@ -128,7 +128,7 @@ impl FeedForward {
         layer: VarBuilder<'_>,
         config: &Config,
         site: Option<(usize, &Adapters)>,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let builder = layer.pp("DenseReluDense");
         let adapter = |target| {
             site.and_then(|(layer, adapters)| adapters.get(layer, target))
@@ -160,7 +160,7 @@ impl FeedForward {
         })
     }
 
-    fn forward(&self, hidden: &Tensor, mode: Mode) -> candle_core::Result<Tensor> {
+    fn forward(&self, hidden: &Tensor, mode: Mode) -> tensory::Result<Tensor> {
         let normed = self.norm.forward(hidden, mode.pass)?;
         let up = project(&self.up, self.up_adapter.as_ref(), &normed, mode.route)?;
         let activated = match &self.gate {
@@ -181,7 +181,7 @@ impl FeedForward {
 
 /// The reference T5 block clamps every residual sublayer only if F16 overflow
 /// occurred. F32/BF16 passes and finite F16 values are returned unchanged.
-fn clamp_half(hidden: Tensor) -> candle_core::Result<Tensor> {
+fn clamp_half(hidden: Tensor) -> tensory::Result<Tensor> {
     if hidden.dtype() != DType::F16 {
         return Ok(hidden);
     }
@@ -197,6 +197,7 @@ fn clamp_half(hidden: Tensor) -> candle_core::Result<Tensor> {
     }
     // T5Block uses this published margin below the dtype's largest finite value.
     // https://github.com/huggingface/transformers/blob/v4.23.1/src/transformers/models/t5/modeling_t5.py
-    let bound = half::f16::MAX.to_f64() - 1000.0;
+    // binary16's largest finite value: (2 - 2^-10) * 2^15.
+    let bound = 65504.0 - 1000.0;
     hidden.clamp(-bound, bound)
 }

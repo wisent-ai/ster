@@ -2,11 +2,18 @@
 
 Part of the [changelog](../../../CHANGELOG.md).
 
+- `tests/pairs/imports/import.sh` checks that `pairs import --count N`
+  keeps exactly N of an export's pairs, each one of the export's rows, and
+  that the same seed draws the same ones again: Ster reads no cached pair
+  file that could pass over the count.
+
 - `ster sources [--all]` lists the data other tools keep that Ster reads, one
   adapter each, named for its source: example sets for `tune sft --examples`
-  (`openai-fine-tuning`, `sharegpt`, `alpaca`) and preference rows for `pairs
-  import --benchmark preference` (`hugging-face-preferences`, `dpo`,
-  `preferences-comparisons`). `ster sources discover <adapter> --path <file>`
+  (`openai-fine-tuning`, `sharegpt`, `alpaca`), preference rows for `pairs
+  import --benchmark preference` (`hugging-face-preferences`, `dpo`) and the
+  pair set Preferences exports (`preferences-comparisons`: `trait_name` and
+  `pairs` of `positive` and `negative`), which `ster workspace import` or
+  `--pairs` reads as it is. `ster sources discover <adapter> --path <file>`
   reads a file as that command would and says how many examples or pairs it
   gives, and how many rows give none, writing nothing; an adapter Ster does
   not have is refused (`ster.sources.sources-adapter-unknown`). The model
@@ -16,21 +23,16 @@ Part of the [changelog](../../../CHANGELOG.md).
   `discover` resolves a directory as `--model` does, saying how many weight
   files it has or why it is not that adapter's, and lists the Hub ids a hub
   cache directory keeps. Parquet or Arrow files (`parquet-or-arrow`), other
-  steering libraries' vectors (`repeng`, `steering-vectors`,
-  `transformerlens`, `nnsight`, `sae-lens`), MLX and PyTorch weights
-  (`mlx-model`, `pytorch-checkpoint`), PEFT and MLX LoRA adapters
-  (`peft-lora-adapter`, `mlx-lora-adapter`) and wisent-evaluators' judgments
+  steering libraries' vectors (`steering-vectors`, `transformerlens`,
+  `nnsight`), MLX and PyTorch weights (`mlx-model`, `pytorch-checkpoint`), MLX
+  LoRA adapters (`mlx-lora-adapter`) and wisent-evaluators' judgments
   (`evaluator-verdicts`) are listed as sources no command reads, each with why
   and what to do; `discover` of one answers that row. Each listing row, each
   discovery's `adapter` and each `ster.sources.discovered` event names the
   adapter by these names. An adapter named by the import plan's requirement
   number it was first listed under (`IMP-STER-06`, in any case) is refused
   naming its name (`ster.sources.sources-adapter-renamed`, exit `2`); no
-  number is accepted. `tests/sources/discover.sh` provokes both refusals, and
-  `tests/sources/listing.sh` and `tests/sources/share.sh` test the listing and
-  the sharing answer, each in a scratch home and configuration of its own. A
-  discovery whose file is not that source answers `remedy` beside `why_not`:
-  the file to name instead.
+  number is accepted. `tests/sources/sources.sh` provokes both refusals.
 
 - Every refusal of the workspace and of a pair-set file is a declared cause
   (wisent-errors): it says what failed, why, the state observed and the fix,
@@ -67,7 +69,7 @@ Part of the [changelog](../../../CHANGELOG.md).
   joined those reasons. A JSON Lines row that is not JSON quotes the line and
   the column; one whose value runs past its line (a file printed with
   indentation) is `row-unclosed`, whose fix is `jq -c . <file>`.
-- `tests/pairs/author.sh` replaces `tests/pairs/edit.sh` and covers `add`,
+- `tests/pairs/author.sh` replaces the former `<checkout>/tests/pairs/edit.sh` and covers `add`,
   `remove` and `edit`; `tests/pairs/merge.sh`, `inspect.sh` and `import.sh`
   provoke every declared refusal of those commands.
 - `ster pairs synthesize` and `ster request pairs/synthesize` refuse through
@@ -113,7 +115,7 @@ Part of the [changelog](../../../CHANGELOG.md).
   cause and fix and the count per cause; `no-pairs` is left for an export
   that holds no row. A LiveCodeBench problem without a `question_id` is
   reported as `problem <n>`, where it was `(no question_id)`.
-  `tests/pairs/import-rows.sh` provokes each cause.
+  `tests/pairs/imports/import-rows.sh` provokes each cause.
 - `ster pairs import --benchmark preference` writes a pair set from preference
   rows (`dpo`, `hugging-face-preferences`, `preferences-comparisons`): `prompt`, `chosen` and `rejected` as TRL's DPO
   trainer and the Hugging Face preference datasets publish them, as strings
@@ -139,3 +141,22 @@ Part of the [changelog](../../../CHANGELOG.md).
   exports (`ster decisions import`, each line still read on its own so a line
   that does not read is one rejected row). The refusals and their values are
   unchanged.
+- `ster pairs split --pairs <SET> --holdout <FRACTION> --seed <S> --train
+  <OUT> --test <OUT>` and `ster pairs sample --pairs <SET> --count <N> --seed
+  <S> --output <OUT>` draw seeded sets out of one with the generator every
+  seeded order in Ster uses (`StdRng::seed_from_u64`), each drawn set in the
+  source's order under its trait. An output where a file is
+  (`ster.pairs.output.output-exists`) and one path for both sides
+  (`ster.pairs.split.outputs-same`, compared as the system resolves each
+  path, so `a.json` and `./x/../a.json` or a linked directory are one) are
+  refused before the set is read; two names a case-folding disk takes for
+  one file are seen once the training side is written, and refused with the
+  same cause before the held-out side replaces it, the training file
+  removed. A count outside 1 to the set's pairs is
+  `ster.pairs.sample.count-outside`, and the fraction is checked by
+  `ster.vector.holdout`, as `vector optimize` checks it. `tests/pairs/draw.sh`
+  provokes each and checks both draws are the seed's.
+- `--question`, `--choices`, `--answer`, `--answer-form` and `--labels` are
+  checked by their own functionality, `ster.pairs.import.fields`, which
+  `ster pairs import` and `ster decisions fetch` both use; its five causes
+  moved there from `ster.pairs.import` with their sentences unchanged.

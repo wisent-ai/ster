@@ -27,7 +27,7 @@ pub static FILE: Operation = Operation {
     id: "ster.file",
     entries: &[],
     uses: &[],
-    summary: "read one of Ster's files, JSON documents or safetensors files, or write, link or remove one, whichever role it plays",
+    summary: concat!("read one of ", crate::own_name!(), "'s files, JSON documents or safetensors files, or write, link or remove one, whichever role it plays"),
     docs: DOCS,
     warnings: &[],
     causes: &[

@@ -10,8 +10,10 @@ pub(in crate::runtime::load) mod layers;
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 pub(in crate::runtime::load) use crate::model::keys::{
     describe, first, flag, flag_or, list, mistyped, number, number_or, or, signed, stated, text,
@@ -38,7 +40,7 @@ pub(in crate::runtime::load) fn uniform(
             Unimplemented,
             in raw,
             [key],
-            "{} lists {key} values that differ between layers or are not whole numbers; Ster builds every mixture-of-experts layer alike",
+            "{} lists {key} values that differ between layers or are not whole numbers; {NAME} builds every mixture-of-experts layer alike",
             path.display()
         ),
     }
