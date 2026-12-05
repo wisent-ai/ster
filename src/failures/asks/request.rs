@@ -16,8 +16,8 @@ const BODY_REMEDY: &str = "send the body docs/guide/desktop-requests.md gives fo
 /// The refusal of `operation`'s body, which serde_json stopped reading
 /// with `error` after `size` bytes: not JSON, cut short, or of another
 /// shape than the operation's fields.
-pub fn body_refusal(operation: &str, size: usize, error: &serde_json::Error) -> anyhow::Error {
-    use serde_json::error::Category;
+pub fn body_refusal(operation: &str, size: usize, error: &dane::Error) -> wisent_errors::Fault {
+    use dane::error::Category;
     let cause = match error.classify() {
         Category::Syntax => &BODY_NOT_JSON,
         Category::Eof => &BODY_TRUNCATED,
@@ -43,7 +43,7 @@ pub fn require(
     field: &str,
     what: &str,
     flag: &str,
-) -> anyhow::Result<()> {
+) -> wisent_errors::Fallible<()> {
     if !value.trim().is_empty() {
         return Ok(());
     }
@@ -61,7 +61,7 @@ pub fn require(
 
 /// Refuses `operation`'s request that gives `field` (`value`) without the
 /// `other` field it only works with.
-pub fn unpaired(operation: &str, field: &str, value: &str, other: &str) -> anyhow::Error {
+pub fn unpaired(operation: &str, field: &str, value: &str, other: &str) -> wisent_errors::Fault {
     refuse(
         &FIELD_UNPAIRED,
         &[
@@ -82,7 +82,7 @@ pub fn too_few(
     least: usize,
     count: usize,
     flag: &str,
-) -> anyhow::Error {
+) -> wisent_errors::Fault {
     refuse(
         &LIST_SHORT,
         &[
@@ -102,7 +102,7 @@ pub static OPERATION_UNKNOWN: Cause = Cause {
     usage: true,
     exit: None,
     failed: "starting request {operation}",
-    cause: "unknown operation: {operation} is not an operation `ster request` serves",
+    cause: concat!("unknown operation: {operation} is not an operation `", crate::own_program!(), " request` serves"),
     observed: "operation: {operation}; served: {served}",
     remedy: "name one of the served operations, spelled as docs/guide/desktop-requests.md lists them",
     test: "tests/request/refusals.sh::an_unknown_operation_is_refused",
@@ -152,7 +152,7 @@ pub static FIELD_BLANK: Cause = Cause {
     failed: "checking the {operation} request",
     cause: "{operation} requires {what}: the request's {field} field is absent or blank",
     observed: "{field}: {value}",
-    remedy: "give the request's {field} field {what}, as the CLI's {flag} takes it",
+    remedy: "give the request's {field} field {what}, as the command line takes it in {flag}",
     test: "tests/request/refusals.sh::a_request_without_a_required_field_is_refused",
 };
 
@@ -164,7 +164,7 @@ pub static LIST_SHORT: Cause = Cause {
     failed: "checking the {operation} request",
     cause: "{operation} requires at least {least} {what}: the request's {field} list holds {count}",
     observed: "{field}: {count} entries",
-    remedy: "give the request's {field} list at least {least} {what}, as the CLI's {flag} takes them",
+    remedy: "give the request's {field} list at least {least} {what}, as the command line takes them in {flag}",
     test: "tests/request/refusals.sh::a_list_shorter_than_its_operation_needs_is_refused",
 };
 
@@ -186,9 +186,9 @@ pub static STDOUT_DISCARDED: Cause = Cause {
     usage: true,
     exit: None,
     failed: "starting request {operation}",
-    cause: "standard output reaches no reader: the process that started `ster request` closed it or sent it to the null device, so the request's events and its result would go nowhere and nothing is run",
+    cause: concat!("standard output reaches no reader: the process that started `", crate::own_program!(), " request` closed it or sent it to the null device, so the request's events and its result would go nowhere and nothing is run"),
     observed: "standard output: {stdout}; standard input: {stdin}",
-    remedy: "start the request with its standard output piped to the reader of its NDJSON events (`ster request {operation} < body.json | cat` prints them), or run the CLI command docs/guide/desktop-requests.md names for {operation} when no reader wants the events",
+    remedy: concat!("start the request with its standard output piped to the reader of its NDJSON events (`", crate::own_program!(), " request {operation} < body.json | cat` prints them), or run the CLI command docs/guide/desktop-requests.md names for {operation} when no reader wants the events"),
     test: "tests/request/refusals.sh::a_standard_output_nobody_reads_is_refused",
 };
 
@@ -198,9 +198,9 @@ pub static BODY_DIRECTORY: Cause = Cause {
     usage: true,
     exit: None,
     failed: "reading the body of request {operation} from standard input",
-    cause: "standard input is a directory, not a stream of the body: the process that started `ster request` redirected a directory into it",
+    cause: concat!("standard input is a directory, not a stream of the body: the process that started `", crate::own_program!(), " request` redirected a directory into it"),
     observed: "standard input: {state}; error kind {kind}; the system answered: {error}",
-    remedy: "redirect the body's JSON file into standard input (`ster request {operation} < body.json`) or pipe the body in",
+    remedy: concat!("redirect the body's JSON file into standard input (`", crate::own_program!(), " request {operation} < body.json`) or pipe the body in"),
     test: "tests/request/refusals.sh::a_body_from_a_directory_is_refused",
 };
 
@@ -222,7 +222,7 @@ pub static EVENT_UNWRITTEN: Cause = Cause {
     usage: false,
     exit: None,
     failed: "writing a {event} event to standard output",
-    cause: "nobody reads the request's standard output any more: the process that started `ster request` closed it or went away, so the request stops rather than run for no reader",
+    cause: concat!("nobody reads the request's standard output any more: the process that started `", crate::own_program!(), " request` closed it or went away, so the request stops rather than run for no reader"),
     observed: "event: {event}; error kind {kind}; the system answered: {error}",
     remedy: "keep reading the request's standard output until its result event, then start the request again",
     test: "tests/request/refusals.sh::an_event_nobody_reads_is_refused",
@@ -232,9 +232,9 @@ pub static EVENT_UNWRITTEN: Cause = Cause {
 /// operation checks before it runs.
 pub static REQUEST: Operation = Operation {
     id: "ster.request",
-    entries: &["ster request"],
+    entries: &[concat!(crate::own_program!(), " request")],
     uses: &[],
-    summary: "name an operation `ster request` serves, read its JSON body into the operation's fields, and check the fields it needs before a model loads",
+    summary: concat!("name an operation `", crate::own_program!(), " request` serves, read its JSON body into the operation's fields, and check the fields it needs before a model loads"),
     docs: DOCS,
     warnings: &[],
     causes: &[

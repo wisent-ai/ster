@@ -17,8 +17,8 @@
 //! `BailingMoELinearAttention`). The decode state is the per-head state,
 //! kept in the cache's recurrent-state slot for the layer.
 
-use candle_core::{D, DType, IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, linear_no_bias};
+use tensory::{D, DType, IndexOp, Tensor};
+use neurony::{Linear, Module, VarBuilder, linear_no_bias};
 
 use crate::model::{Cache, LightningForm, LightningSpec, Mode, attention::rope::apply_rotary};
 
@@ -63,7 +63,7 @@ impl Lightning {
         layers: usize,
         spec: LightningSpec,
         norms: NormSpec,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         let LightningSpec {
             heads,
             head_dim,
@@ -117,7 +117,7 @@ impl Lightning {
         layer: usize,
         cache: &mut Cache,
         mode: Mode,
-    ) -> candle_core::Result<Tensor> {
+    ) -> tensory::Result<Tensor> {
         let (batch, sequence, _) = hidden.dims3()?;
         let LightningSpec {
             heads,
@@ -131,7 +131,7 @@ impl Lightning {
         // stacks every query, then every key, then every value.
         let (query, key, value) = match form {
             LightningForm::MiniMax => {
-                let projected = candle_nn::ops::silu(&projected)?
+                let projected = neurony::ops::silu(&projected)?
                     .reshape((batch, sequence, heads, 3 * head_dim))?
                     .to_dtype(DType::F32)?;
                 (
@@ -142,7 +142,7 @@ impl Lightning {
             }
             LightningForm::Bailing { silu, .. } => {
                 let projected = if silu {
-                    candle_nn::ops::silu(&projected)?
+                    neurony::ops::silu(&projected)?
                 } else {
                     projected
                 };
@@ -167,7 +167,7 @@ impl Lightning {
                 // The global rotation by halves, over the rotated share of
                 // each head.
                 let (cos, sin) = cache.global.angles(index_pos, sequence)?;
-                let rotate = |input: Tensor| -> candle_core::Result<Tensor> {
+                let rotate = |input: Tensor| -> tensory::Result<Tensor> {
                     apply_rotary(
                         &input.transpose(1, 2)?.contiguous()?,
                         &cos,

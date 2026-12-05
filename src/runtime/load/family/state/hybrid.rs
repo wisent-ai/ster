@@ -1,6 +1,8 @@
 //! Bamba and Nemotron-H.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Architecture, ExpertLayout, FeedForwardKind, LatentExperts, Names, ParameterNorm, Positions,
@@ -112,7 +114,7 @@ pub(in crate::runtime::load::family) fn configure(
                         Unimplemented,
                         in raw,
                         ["hybrid_override_pattern"],
-                        "{} marks layer {layer} {other:?} in hybrid_override_pattern; Ster implements Nemotron-H's M (Mamba-2), * (attention), - (feed-forward) and E (mixture-of-experts) layers",
+                        "{} marks layer {layer} {other:?} in hybrid_override_pattern; {NAME} implements Nemotron-H's M (Mamba-2), * (attention), - (feed-forward) and E (mixture-of-experts) layers",
                         path.display()
                     ),
                 }
@@ -241,7 +243,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

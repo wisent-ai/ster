@@ -1,0 +1,27 @@
+{
+  "format": "prawda-certificate/3",
+  "signature": {
+    "params": [
+      "Floats",
+      "Floats",
+      "Float",
+      "Float"
+    ],
+    "result": "Floats"
+  },
+  "specification": "(cons (zipfold fadd (real 0) fmul p0 p1) (zip fsub p0 (map (lam (bin fmul it (pick (compare flt p2 (zipfold fadd (real 0) fmul p0 p1)) p3 (real 0)))) p1)))",
+  "implementation": "(cons (zipfold fadd (real 0) fmul p0 p1) (zip fsub p0 (map (lam (bin fmul it (pick (compare flt p2 (zipfold fadd (real 0) fmul p0 p1)) p3 (real 0)))) p1)))",
+  "steps": [],
+  "library": [],
+  "proven": [],
+  "assumptions": [
+    {
+      "lhs": "(len p0)",
+      "rhs": "(len p1)"
+    }
+  ],
+  "lemmas": [],
+  "obligations": [],
+  "guarantees": [],
+  "approximate": false
+}

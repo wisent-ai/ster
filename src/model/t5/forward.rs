@@ -1,25 +1,32 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
-use anyhow::Result;
-use candle_core::{DType, IndexOp, Tensor};
-use candle_nn::Module;
+use wisent_errors::Fallible as Result;
+use tensory::{DType, IndexOp, Tensor};
+use neurony::Module;
 
 use crate::failures::{
+    lifted,
     model::t5::{self as t5, CONTEXT_EXCEEDED, inconsistent, overflow},
     refuse,
     tensor::computing,
 };
-use crate::model::{ForwardOutput, Mode, Pass, Readout, Route, SteeringPlan, input::Inputs};
+use crate::model::{
+    ClampSession, ForwardOutput, Mode, Pass, Readout, Route, SteeringPlan, input::Inputs,
+};
 
 use super::{Cache, Model, attention::mask, cache::EncoderState};
 
 impl Model {
+    /// `clamp`, when given, holds every concept it bounds to its threshold on
+    /// the state its decoder block writes, after any steering vector there.
+    #[allow(clippy::too_many_arguments)]
     pub fn forward(
         &self,
         inputs: Inputs<'_>,
         index_position: usize,
         cache: &mut Cache,
         steering: Option<&SteeringPlan>,
+        mut clamp: Option<&mut ClampSession>,
         captures: &[usize],
         mode: Mode,
     ) -> Result<ForwardOutput> {
@@ -176,11 +183,24 @@ impl Model {
                 activations.insert(index, value);
             }
             if let Some(plan) = steering {
+                let step = format!("writing the ablated directions out at T5 decoder block {index}");
+                if let Some(ablated) = plan.ablate(index, &hidden).map_err(|error| computing(&step, error))? {
+                    hidden = ablated;
+                }
+                let step = format!("applying the learned edit at T5 decoder block {index}");
+                if let Some(edited) = plan.edit(index, &hidden).map_err(|error| computing(&step, error))? {
+                    hidden = edited;
+                }
                 if let Some(vector) = plan.vector(index) {
                     let step = format!("adding the steering vector at T5 decoder block {index}");
                     hidden = hidden
                         .broadcast_add(&(vector * plan.strength)?)
                         .map_err(|error| computing(&step, error))?;
+                }
+            }
+            if let Some(session) = clamp.as_deref_mut() {
+                if let Some(clamped) = session.apply(index, &hidden).map_err(lifted)? {
+                    hidden = clamped;
                 }
             }
         }

@@ -3,9 +3,9 @@
 
 use std::f32::consts::PI;
 
-use candle_core::Result;
-use candle_core::{DType, Device, Tensor};
-use candle_transformers::models::llama::{Config, Llama3RopeConfig, Llama3RopeType};
+use tensory::Result;
+use tensory::{DType, Device, Tensor};
+use transformatory::models::llama::{Config, Llama3RopeConfig, Llama3RopeType};
 
 /// One rotation: its frequencies, `[1, rotary_dim / 2]` in F32, and the
 /// magnitude its `cos` and `sin` are multiplied by (LongRoPE's and YaRN's

@@ -27,7 +27,7 @@ pub static FILE: Operation = Operation {
     id: "ster.file",
     entries: &[],
     uses: &[],
-    summary: "read one of Ster's files, JSON documents or safetensors files, or write, link or remove one, whichever role it plays",
+    summary: concat!("read one of ", crate::own_name!(), "'s files, JSON documents or safetensors files, or write, link or remove one, whichever role it plays"),
     docs: DOCS,
     warnings: &[],
     causes: &[
@@ -82,6 +82,7 @@ pub fn state(path: &Path) -> String {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             match std::fs::symlink_metadata(path) {
                 Ok(_) => "a link pointing to nothing".to_owned(),
+                // discarded: the path was already found absent; a second failure only says no link stands there either.
                 Err(_) => "absent".to_owned(),
             }
         }

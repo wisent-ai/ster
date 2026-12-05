@@ -2,11 +2,15 @@
 //! document is checked whole before a single weight is mapped, and every
 //! refusal names the question it is about.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::{FromData, ToData};
+use dane::Value;
 
 use super::prompt::LABELS;
 use crate::failures::{
@@ -26,24 +30,33 @@ pub const ROLE: &str = "the decision request";
 /// so the two cannot diverge.
 pub const MAX_OPTIONS: usize = LABELS.len();
 
+/// The options of a yes-or-no question, in the order its answer is read.
+const NOUL_OPTIONS: &[&str] = &["yes", "no"];
+
 /// A decision request: TypeSafe's System One request shape, so a document
 /// written for that API runs here unchanged. `model` is accepted and ignored,
 /// because the model is the checkpoint Ster was started with.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, FromData, ToData)]
 pub struct Request {
     /// The content every question is judged against: a string, or structured
     /// data that is rendered as JSON.
     pub state: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[data(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Question id to question. The id is the caller's; the model never sees
     /// it, and the answer comes back under it.
     pub questions: BTreeMap<String, Question>,
+    /// Images the state is shown with, in order, on a vision-language
+    /// checkpoint (docs/guide/models/vision.md): their image tokens come
+    /// before every rendering of every question. A relative path is read
+    /// from the request file's directory.
+    #[data(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PathBuf>,
 }
 
 /// The three question types, tagged exactly as the request carries them.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[derive(Debug, Clone, FromData, ToData)]
+#[data(tag = "type", rename_all = "lowercase")]
 pub enum Question {
     /// One option out of a named set. `criteria` maps option name to a
     /// description, or `null` when the name says enough.
@@ -60,16 +73,16 @@ pub enum Question {
     /// A yes/no judgement, optionally with what each side means.
     Noul {
         instructions: Value,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[data(default, skip_serializing_if = "Option::is_none")]
         criteria: Option<NoulCriteria>,
     },
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, FromData, ToData)]
 pub struct NoulCriteria {
-    #[serde(rename = "true", default, skip_serializing_if = "Option::is_none")]
+    #[data(rename = "true", default, skip_serializing_if = "Option::is_none")]
     pub yes: Option<Value>,
-    #[serde(rename = "false", default, skip_serializing_if = "Option::is_none")]
+    #[data(rename = "false", default, skip_serializing_if = "Option::is_none")]
     pub no: Option<Value>,
 }
 
@@ -83,10 +96,31 @@ impl Request {
     /// The request `bytes` hold, read from `source` (a path, or /dev/stdin
     /// for standard input), checked whole.
     pub fn parse(bytes: &[u8], source: &Path) -> Result<Self> {
-        let request: Self = serde_json::from_slice(bytes)
+        let mut request: Self = dane::from_slice(bytes)
             .map_err(|error| file::json::refusal(ROLE, FORM, source, &error))?;
         request.validate()?;
+        request.resolve_images(source)?;
         Ok(request)
+    }
+
+    /// Every relative image path made absolute: read from the directory of
+    /// `source` when it is a file, from the working directory when the
+    /// request came on standard input.
+    pub(crate) fn resolve_images(&mut self, source: &Path) -> Result<()> {
+        if self.images.is_empty() {
+            return Ok(());
+        }
+        let directory = if source.is_file() {
+            let absolute = std::path::absolute(source).map_err(|error| file::read::refusal(ROLE, source, &error))?;
+            // A file's absolute path has a parent, if only the root.
+            absolute.parent().expect("a file's absolute path has a parent").to_path_buf()
+        } else {
+            std::env::current_dir().map_err(|error| file::read::refusal(ROLE, source, &error))?
+        };
+        for image in &mut self.images {
+            *image = directory.join(&*image);
+        }
+        Ok(())
     }
 
     /// Every refusal a request can earn, checked before any model work.
@@ -123,7 +157,7 @@ impl Request {
                 ("count", count_text.as_str()),
                 ("max", max_text.as_str()),
             ];
-            if count < 2 {
+            if count <= 1 {
                 return Err(refuse(&OPTIONS_TOO_FEW, &values));
             }
             if count > MAX_OPTIONS {
@@ -193,7 +227,7 @@ impl Question {
         match self {
             Self::Choice { criteria, .. } => criteria.len(),
             Self::Score { criteria, .. } => criteria.len(),
-            Self::Noul { .. } => 2,
+            Self::Noul { .. } => NOUL_OPTIONS.len(),
         }
     }
 }

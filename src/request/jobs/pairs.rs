@@ -1,13 +1,13 @@
 //! Running the pair-authoring operations: workspace import, audit, save, and
 //! synthesis with either a local runtime or a hosted writer.
 
-use anyhow::Result;
-use serde_json::{Value, json};
+use wisent_errors::Fallible as Result;
+use dane::{Value, json};
 
 use std::path::Path;
 
 use ster::{
-    ContrastivePair, GenerationOptions, PairSet,
+    ContrastivePair, GenerationOptions, PairSet, Runtime,
     failures::{pairs::synthesize, refuse},
     pairs::{self, InspectOptions, SynthesisOptions, quality::dedupe::DedupeOptions},
 };
@@ -46,19 +46,19 @@ pub(in crate::request) fn workspace_import_pairs_job(
 
 /// The same answer as `ster workspace show`.
 pub(in crate::request) fn workspace_show_job(_request: WorkspaceShowRequest) -> Result<Value> {
-    Ok(ster::json::value(ster::workspace::summary()?))
+    Ok(ster::json::value(&ster::workspace::summary()?))
 }
 
 /// The same operation as `ster workspace select`.
 pub(in crate::request) fn workspace_select_job(request: WorkspacePairSetRequest) -> Result<Value> {
-    Ok(ster::json::value(ster::workspace::select_pair_set(
+    Ok(ster::json::value(&ster::workspace::select_pair_set(
         &request.id,
     )?))
 }
 
 /// The same operation as `ster workspace remove`.
 pub(in crate::request) fn workspace_remove_job(request: WorkspacePairSetRequest) -> Result<Value> {
-    Ok(ster::json::value(ster::workspace::remove_pair_set(
+    Ok(ster::json::value(&ster::workspace::remove_pair_set(
         &request.id,
     )?))
 }
@@ -80,6 +80,7 @@ pub(in crate::request) fn pairs_import_job(request: PairsImportRequest) -> Resul
         examples: request.examples.map(Into::into),
         fields: pairs::benchmark::ChoiceFields::from_parts(
             benchmark,
+            "the request pairs/import",
             request.question,
             request.choices,
             request.answer,
@@ -114,8 +115,10 @@ pub(in crate::request) fn pairs_save_job(request: PairsSaveRequest) -> Result<Va
             .entries
             .into_iter()
             .map(|entry| ContrastivePair {
+                prompt: None,
                 positive: entry.positive,
                 negative: entry.negative,
+                images: Vec::new(),
             })
             .collect(),
     };
@@ -142,6 +145,7 @@ pub(in crate::request) fn pairs_synthesize_job(request: PairsSynthesizeRequest) 
             temperature: request.temperature,
             top_p: Some(request.top_p),
             seed: request.seed,
+            shaping: ster::Shaping::NONE,
         },
     };
     // Every setting is checked before a model loads or a route is asked.
@@ -151,12 +155,21 @@ pub(in crate::request) fn pairs_synthesize_job(request: PairsSynthesizeRequest) 
     // Stado's inference alternatives.
     let (pair_set, report) = match request.generator.as_str() {
         "local" => {
-            let mut runtime = request.model.load_runtime_at(request.precision)?;
+            // `Validate` refused a local request without its model, device
+            // or precision; a job built any other way is refused the same way.
+            let given = [("model", request.model.is_some()), ("device", request.device.is_some()), ("precision", request.precision.is_some())];
+            if let Some(refusal) = synthesize::local_unnamed(&options.trait_description, &given) {
+                return Err(refusal);
+            }
+            let (Some(model), Some(device), Some(precision)) = (&request.model, request.device, request.precision) else {
+                unreachable!("local_unnamed refused a local request without its model, device or precision");
+            };
+            let mut runtime = Runtime::load_at(model, request.revision.as_deref(), device, precision)?;
             // Synthesis is the first step of the funnel and everything
             // downstream inherits what it writes. Addressed without its
             // markers, an instruct checkpoint answers a pair request with
             // instructions about answering pair requests.
-            runtime.set_chat_template(request.chat_template)?;
+            runtime.set_chat_template(ster::ChatChoice::or_own(request.chat_template))?;
             pairs::synthesize(pairs::Generator::Local(&runtime), &options)?
         }
         "brama" => {

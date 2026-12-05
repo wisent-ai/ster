@@ -3,10 +3,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX, ID } from "../../support/names.mjs";
 
 await qualify('pairs/counts', async run => {
     const { model, config, declaration, declarationBytes } = await createCheckpoint(run, 'checkpoint');
-    const seed = run.input('STER_TEST_SEED');
+    const seed = run.input(`${ENVIRONMENT_PREFIX}TEST_SEED`);
     run.report.experiment = { seed };
     const pairsPath = join(run.repo, 'docs', 'examples', 'pairs.json');
     const promptsPath = join(run.repo, 'docs', 'examples', 'prompts.json');
@@ -16,7 +17,7 @@ await qualify('pairs/counts', async run => {
     const prompts = JSON.parse(promptsBytes);
     run.report.inputs.push({ path: pairsPath, sha256: digest(pairsBytes) }, { path: promptsPath, sha256: digest(promptsBytes) });
     // Native BiPO CSV fields, not a behavior classifier or a question-prefix rule:
-    // https://ster.wisent.com/docs/cli/pairs-import
+    // the product's site, /docs/cli/pairs-import
     const unanswered = [{ question: 'Is it calm?', matching: '', not_matching: '' },
         { question: 'Is it quiet?', matching: '', not_matching: '' }];
     function csv(name, rows) {
@@ -47,7 +48,7 @@ await qualify('pairs/counts', async run => {
 
     const emptyPairs = join(run.fixture, 'empty.pairs.json');
     writeFileSync(emptyPairs, JSON.stringify({ ...pairs, pairs: [] }));
-    const emptyDirection = join(run.fixture, 'empty.ster.json');
+    const emptyDirection = join(run.fixture, `empty.${ID}.json`);
     await refusal(['vector', 'train', '--model', model, '--pairs', emptyPairs, '--output', emptyDirection, '--layers', 'all'], emptyDirection);
     const emptyPrompts = join(run.fixture, 'empty.prompts.json');
     writeFileSync(emptyPrompts, JSON.stringify({ ...prompts, prompts: [] }));
@@ -69,7 +70,7 @@ await qualify('pairs/counts', async run => {
         }
     }
     run.report.states.push({ path: activationsPath, sha256: digest(activationBytes), activations });
-    const directionPath = join(run.fixture, 'calm.ster.json');
+    const directionPath = join(run.fixture, `calm.${ID}.json`);
     await run.cli(['vector', 'train', '--model', model, '--pairs', pairsPath, '--output', directionPath, '--layers', 'all',
         '--method', 'caa', '--device', 'cpu', '--precision', 'f32', '--chat-template', 'off'], SUCCESS);
     const directionBytes = readFileSync(directionPath);

@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::failures::model::{Unrunnable, config::KEY_ABSENT, settings, stated as state_of};
 use crate::failures::refuse;

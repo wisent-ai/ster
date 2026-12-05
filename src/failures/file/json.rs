@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use serde_json::error::Category;
+use dane::error::Category;
 use wisent_errors::{Cause, Code};
 
 use super::super::refuse;
@@ -14,13 +14,14 @@ use super::state;
 /// is and who writes it: "the JSON `ster vector train` writes"), when the
 /// JSON reader stopped with `error`. A reader over a stream that broke is
 /// the read's own refusal ([`super::read::refusal`]).
-pub fn refusal(role: &str, form: &str, path: &Path, error: &serde_json::Error) -> anyhow::Error {
+pub fn refusal(role: &str, form: &str, path: &Path, error: &dane::Error) -> wisent_errors::Fault {
     let cause = match error.classify() {
         Category::Syntax => &MALFORMED,
         Category::Eof => &TRUNCATED,
         Category::Data => &SHAPE,
         Category::Io => {
             let broken = std::io::Error::new(
+                // fallback: a stream error that names no kind is the kind Other, as std names an unnamed one.
                 error.io_error_kind().unwrap_or(std::io::ErrorKind::Other),
                 error.to_string(),
             );

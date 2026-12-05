@@ -3,10 +3,11 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../../qualification/runtime.mjs';
 import { createCheckpoint, greedyGeneration, nativeInteger, trainingFlags, tuningInputs } from '../../qualification/inputs.mjs';
+import { ENVIRONMENT_PREFIX } from "../../support/names.mjs";
 
 await qualify('tuning/bipo', async run => {
     const { model, config, declarationBytes } = await createCheckpoint(run, 'model');
-    const pairPath = realpathSync(run.input('STER_TEST_PAIRS'));
+    const pairPath = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_PAIRS`));
     const pairBytes = readFileSync(pairPath);
     const pairs = JSON.parse(pairBytes);
     run.report.inputs.push({ path: pairPath, sha256: digest(pairBytes) });

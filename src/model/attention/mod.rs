@@ -15,11 +15,12 @@ mod mix;
 pub(super) mod relative;
 #[path = "positions/rope.rs"]
 pub(super) mod rope;
+mod tiled;
 
-use candle_core::Tensor;
-use candle_nn::{Linear, Module};
+use tensory::Tensor;
+use neurony::{Linear, Module};
 
-use crate::lora::Adapter;
+use crate::lora::{Adapter, Site};
 
 use super::{
     GateFunction, Pass, QueryKeyNorm, QueryTemperature, Route,
@@ -33,10 +34,12 @@ pub(super) use attend::masked_fill;
 pub(super) struct Attention {
     projections: Projections,
     output: Linear,
-    query_adapter: Option<Adapter>,
-    key_adapter: Option<Adapter>,
-    value_adapter: Option<Adapter>,
-    output_adapter: Option<Adapter>,
+    /// Each projection's place and loaded adapter; a pass under a served
+    /// adapter set applies that set's adapter here instead.
+    query_adapter: Site,
+    key_adapter: Site,
+    value_adapter: Site,
+    output_adapter: Site,
     /// Query and key norms, applied before the rotary embedding: per head
     /// (Qwen3, Gemma 3, Cohere, StableLM) or over the whole projection
     /// (OLMo 2). `None` on a family that has neither.
@@ -134,7 +137,7 @@ pub(super) struct LowRank {
 }
 
 impl LowRank {
-    pub(super) fn forward(&self, input: &Tensor) -> candle_core::Result<Tensor> {
+    pub(super) fn forward(&self, input: &Tensor) -> tensory::Result<Tensor> {
         self.up.forward(&self.down.forward(input)?)
     }
 }
@@ -185,7 +188,7 @@ enum Projections {
 /// `head_dim` after the split, or the whole projection before it (OLMo 2).
 /// Either way it happens before the rotary embedding. A family without the
 /// norm passes the projection through untouched.
-fn optional_norm(norm: Option<&Norm>, input: Tensor, pass: Pass) -> candle_core::Result<Tensor> {
+fn optional_norm(norm: Option<&Norm>, input: Tensor, pass: Pass) -> tensory::Result<Tensor> {
     match norm {
         Some(norm) => norm.forward(&input, pass),
         None => Ok(input),
@@ -196,13 +199,13 @@ fn optional_norm(norm: Option<&Norm>, input: Tensor, pass: Pass) -> candle_core:
 /// pass: `silu(g)`; softplus with `β = ln 2`, `log2(1 + 2^g)`, and plain
 /// softplus, `ln(1 + e^g)`, written as `max(g, 0) + ln(1 + e^-β|g|) / β` so
 /// neither overflows; or the sigmoid.
-fn gated(logits: &Tensor, function: GateFunction) -> candle_core::Result<Tensor> {
-    let softplus = |slope: f64| -> candle_core::Result<Tensor> {
+fn gated(logits: &Tensor, function: GateFunction) -> tensory::Result<Tensor> {
+    let softplus = |slope: f64| -> tensory::Result<Tensor> {
         let tail = ((logits.abs()?.neg()? * slope)?.exp()? + 1.0)?.log()?;
         logits.relu()? + (tail / slope)?
     };
     match function {
-        GateFunction::Silu => candle_nn::ops::silu(logits),
+        GateFunction::Silu => neurony::ops::silu(logits),
         GateFunction::Softplus => softplus(std::f64::consts::LN_2),
         GateFunction::NaturalSoftplus => softplus(1.0),
         GateFunction::Sigmoid => (logits.neg()?.exp()? + 1.0)?.recip(),
@@ -216,15 +219,28 @@ fn gated(logits: &Tensor, function: GateFunction) -> candle_core::Result<Tensor>
 /// check, no tensor allocated, no dtype touched. An unadapted model — the whole
 /// steering product — therefore costs a null-pointer test per projection, and
 /// a reference pass over an adapted model costs one enum comparison more.
-pub(super) fn project(
+///
+/// A projection whose weight a full-parameter run split across
+/// tensor-parallel ranks or sharded across data-parallel ones is computed by
+/// its hook (src/distributed/parallel); a process that splits nothing pays
+/// one atomic load for asking.
+pub(in crate::model) fn project(
     base: &Linear,
     adapter: Option<&Adapter>,
     hidden: &Tensor,
     route: Route,
-) -> candle_core::Result<Tensor> {
-    let projected = base.forward(hidden)?;
+) -> tensory::Result<Tensor> {
+    // A split or sharded weight answers through its hook, a quantized one
+    // through its blocks, every other weight as it always did.
+    let projected = match crate::distributed::hooked(base, hidden)? {
+        Some(projected) => projected,
+        None => match crate::model::quantized_weights::projected(base, hidden)? {
+            Some(projected) => projected,
+            None => base.forward(hidden)?,
+        },
+    };
     match adapter.filter(|_| route == Route::Adapted) {
         None => Ok(projected),
-        Some(adapter) => projected + adapter.forward(hidden)?,
+        Some(adapter) => adapter.apply(base, projected, hidden),
     }
 }

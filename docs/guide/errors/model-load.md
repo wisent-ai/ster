@@ -10,7 +10,7 @@ How a refusal reads and which status it exits with is on
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/model-load.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -216,7 +216,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** {key}: {threshold}; the engine answered: {error}
 - **Fix:** set {key} in the tokenizer_config.json beside it to the threshold its publisher wrote, or remove the key so no stretch is isolated
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/families/tokenizer.sh::a_split_threshold_past_the_engine_is_refused`
+- **Test:** `tests/models/families/tokenizer/special.sh::a_split_threshold_past_the_engine_is_refused`
 
 <a id="ster-model-tokenizer-special-outside"></a>
 
@@ -227,7 +227,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** added_tokens_decoder: {id}; the ids Ster adds: {base} to {end} exclusive
 - **Fix:** fetch the checkpoint's tokenizer files again from where it was published; Ster reads them as their publisher wrote them
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/families/tokenizer.sh::a_special_token_past_the_reserved_ids_is_refused`
+- **Test:** `tests/models/families/tokenizer/special.sh::a_special_token_past_the_reserved_ids_is_refused`
 
 <a id="ster-model-tokenizer-added-tokens-not-object"></a>
 
@@ -238,7 +238,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** added_tokens_decoder: {value}; config: {config}
 - **Fix:** fetch the checkpoint's tokenizer files again from where it was published; Ster reads them as their publisher wrote them
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/families/tokenizer.sh::added_tokens_that_are_not_an_object_are_refused`
+- **Test:** `tests/models/families/tokenizer/special.sh::added_tokens_that_are_not_an_object_are_refused`
 
 <a id="ster-model-tokenizer-added-token-key-not-id"></a>
 
@@ -249,7 +249,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** entry {key}: {value}; config: {config}
 - **Fix:** fetch the checkpoint's tokenizer files again from where it was published; Ster reads them as their publisher wrote them
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/families/tokenizer.sh::an_added_token_keyed_by_no_id_is_refused`
+- **Test:** `tests/models/families/tokenizer/special.sh::an_added_token_keyed_by_no_id_is_refused`
 
 <a id="ster-model-tokenizer-added-token-content-absent"></a>
 
@@ -260,7 +260,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Observed state shown:** entry {key}: {value}; config: {config}
 - **Fix:** fetch the checkpoint's tokenizer files again from where it was published; Ster reads them as their publisher wrote them
 - **Code:** `config`, exit 1; retrying unchanged will not help
-- **Test:** `tests/models/families/tokenizer.sh::an_added_token_without_its_content_is_refused`
+- **Test:** `tests/models/families/tokenizer/special.sh::an_added_token_without_its_content_is_refused`
 
 <a id="ster-model-tokenizer-tokenizer-model-unbuilt"></a>
 
@@ -316,7 +316,7 @@ Started through: run only by the functionalities that use it. Uses: `ster.runtim
 
 place LoRA adapters on the projections a model's family stores as one tensor on every layer, refusing a family that holds none and a target it does not store
 
-Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.model.adapters`: 15 declared cause(s) of its own.
+Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.model.adapters`: 17 declared cause(s) of its own.
 
 <a id="ster-model-adapters-adapters-short-convolution"></a>
 
@@ -411,9 +411,9 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 ### `ster.model.adapters.adapters-state-space`
 
 - **What failed:** placing LoRA adapters on {model}
-- **Cause:** this model's blocks are state-space mixers (Mamba) with no attention or feed-forward projection to adapt; Ster steers it but trains no adapters on it
+- **Cause:** this model's blocks are state-space mixers (Mamba) with no attention or feed-forward projection to adapt; adapters on it sit on the mixers' input and output projections (state_in, state_out) alone
 - **Observed state shown:** the family's {feature}; targets asked for: {targets}
-- **Fix:** steer this model with a steering vector (`ster vector train --model {model}`), or train adapters on a checkpoint of a family with attention projections on every layer
+- **Fix:** adapt the mixers with --targets state_in,state_out, or steer this model with a steering vector (`ster vector train --model {model}`)
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/models/loading/targets.sh::a_model_that_trains_no_adapters_is_refused`
 
@@ -466,11 +466,33 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 ### `ster.model.adapters.target-feed-forward-experts`
 
 - **What failed:** placing LoRA adapters on {model}
-- **Cause:** this model has no single {target} projection to adapt because its feed-forward is a mixture of experts, one gate, up and down projection per expert
+- **Cause:** this model has no single {target} projection to adapt because its feed-forward is a mixture of experts, one gate, up and down projection per expert (expert_gate, expert_up and expert_down adapt every routed expert of a layer with one shared adapter)
 - **Observed state shown:** targets this model has: {choices}; targets asked for: {targets}
 - **Fix:** choose adapter targets among {choices} with --targets
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/models/loading/targets.sh::a_feed_forward_target_of_experts_is_refused`
+
+<a id="ster-model-adapters-target-experts-absent"></a>
+
+### `ster.model.adapters.target-experts-absent`
+
+- **What failed:** placing LoRA adapters on {model}
+- **Cause:** this model has no single {target} projection to adapt because its feed-forward has no routed experts reading the hidden state for one adapter to be shared by: a dense feed-forward, or latent experts that read a narrower state
+- **Observed state shown:** targets this model has: {choices}; targets asked for: {targets}
+- **Fix:** choose adapter targets among {choices} with --targets
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/tuning/runs/adapters.sh::an_expert_target_on_a_dense_model_is_refused`
+
+<a id="ster-model-adapters-target-state-absent"></a>
+
+### `ster.model.adapters.target-state-absent`
+
+- **What failed:** placing LoRA adapters on {model}
+- **Cause:** this model has no single {target} projection to adapt because its blocks hold no Mamba state-space mixer for a state_in or state_out adapter to sit on (a Mamba-2 structured scan included, whose input projection is split among heads)
+- **Observed state shown:** targets this model has: {choices}; targets asked for: {targets}
+- **Fix:** choose adapter targets among {choices} with --targets
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/tuning/runs/adapters.sh::a_state_target_on_an_attention_model_is_refused`
 
 <a id="ster-model-adapters-target-feed-forward-ungated"></a>
 

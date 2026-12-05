@@ -4,10 +4,10 @@
 
 use std::{fs, path::Path};
 
-use anyhow::Result;
-use blake2::{Blake2b512, Digest};
-use serde::Serialize;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use skarbiec_crypto::sha::{blake2b, hex};
+use dane::ToData;
+use dane::Value;
 
 use crate::PairSet;
 use crate::failures::{self, refuse, workspace::import};
@@ -20,8 +20,8 @@ use super::state::{PairSetEntry, create_directory, load_state, save_state, works
 const PAIR_SET_DIGEST_BYTES: usize = 16; // https://github.com/wisent-ai/ster/blob/main/docs/guide/pair-sets/workspace.md "the first 16 bytes are kept"
 
 /// How an import ended, printed as its lower-case name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ToData)]
+#[data(rename_all = "lowercase")]
 pub enum ImportStatus {
     /// The set was copied into the workspace.
     Imported,
@@ -33,25 +33,25 @@ pub enum ImportStatus {
     Conflicting,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, ToData)]
 pub struct ImportReport {
     pub status: ImportStatus,
     pub source: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub pair_count: Option<usize>,
     /// The refusal of a rejected or conflicting import, as a person reads it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The same refusal's declared cause, as a machine reads it: its id,
     /// code, exit status and fix.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[data(skip_serializing_if = "Option::is_none")]
     pub cause: Option<Value>,
-    #[serde(skip)]
-    refusal: Option<anyhow::Error>,
+    #[data(skip)]
+    refusal: Option<wisent_errors::Fault>,
 }
 
 impl ImportReport {
@@ -65,7 +65,7 @@ impl ImportReport {
 
     /// The refusal a rejected or conflicting import ends in, taken out of
     /// the report: every surface prints the report, then ends in it.
-    pub fn take_refusal(&mut self) -> Option<anyhow::Error> {
+    pub fn take_refusal(&mut self) -> Option<wisent_errors::Fault> {
         self.refusal.take()
     }
 
@@ -87,7 +87,7 @@ impl ImportReport {
         source: String,
         found: Option<(&str, &Path)>,
         pair_count: Option<usize>,
-        refusal: anyhow::Error,
+        refusal: wisent_errors::Fault,
     ) -> Self {
         Self {
             status,
@@ -139,7 +139,7 @@ pub fn import_pair_set(source: &Path, requested_name: Option<&str>) -> Result<Im
         Err(refusal) => return Ok(rejected(&source, Some(count), refusal)),
     };
     let shown = source.display().to_string();
-    let conflicting = |path: &Path, refusal: anyhow::Error| -> Result<ImportReport> {
+    let conflicting = |path: &Path, refusal: wisent_errors::Fault| -> Result<ImportReport> {
         Ok(ImportReport::refused(
             ImportStatus::Conflicting,
             shown.clone(),
@@ -180,7 +180,10 @@ pub fn import_pair_set(source: &Path, requested_name: Option<&str>) -> Result<Im
     create_directory(&root, &pairs_dir)?;
     let destination = pairs_dir.join(format!("{id}.json"));
     let destination_shown = destination.display().to_string();
-    if destination.exists() {
+    let taken = destination
+        .try_exists()
+        .map_err(|error| failures::file::read::refusal("the pair set's copy", &destination, &error))?;
+    if taken {
         let refusal = refuse(
             &import::DESTINATION_EXISTS,
             &[
@@ -194,7 +197,10 @@ pub fn import_pair_set(source: &Path, requested_name: Option<&str>) -> Result<Im
 
     let temporary = pairs_dir.join(format!(".{id}.{}.incoming", std::process::id()));
     let staging = temporary.display().to_string();
-    if temporary.exists() {
+    let staged = temporary
+        .try_exists()
+        .map_err(|error| failures::file::read::refusal("the import's staging file", &temporary, &error))?;
+    if staged {
         return Err(refuse(
             &import::STAGING_LEFT,
             &[("source", &shown), ("id", &id), ("path", &staging)],
@@ -272,18 +278,15 @@ pub fn import_pair_set(source: &Path, requested_name: Option<&str>) -> Result<Im
 
 /// The report of an import refused before anything was written: the source
 /// is not a pair set Ster reads, or it gives no valid id.
-fn rejected(source: &Path, pair_count: Option<usize>, refusal: anyhow::Error) -> ImportReport {
+fn rejected(source: &Path, pair_count: Option<usize>, refusal: wisent_errors::Fault) -> ImportReport {
     let shown = source.display().to_string();
     ImportReport::refused(ImportStatus::Rejected, shown, None, pair_count, refusal)
 }
 
 fn pair_set_digest(pair_set: &PairSet) -> Result<String> {
     let bytes = crate::json::compact(pair_set).into_bytes();
-    let digest = Blake2b512::digest(bytes);
-    Ok(digest[..PAIR_SET_DIGEST_BYTES]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    let digest = blake2b::<64>(bytes);
+    Ok(hex(&digest[..PAIR_SET_DIGEST_BYTES]))
 }
 
 /// Remove `path` while undoing an import, and say how that went: removed,

@@ -51,11 +51,22 @@ pub static MODEL_MISSING: Cause = Cause {
     usage: true,
     exit: None,
     failed: "choosing the model that writes the pairs",
-    cause: "pairs synthesize with --generator local requires --model",
-    observed: "--generator local without --model; writing pairs for \"{trait}\"",
-    remedy: "name the Hugging Face model id or local model directory that writes the pairs with --model, or write them through Stado's inference alternatives with --generator brama --generator-model <route>",
+    cause: "pairs synthesize with --generator local requires --model, --device and --precision: the checkpoint that writes the pairs and how it is loaded",
+    observed: "--generator local without {missing}; writing pairs for \"{trait}\"",
+    remedy: "give {missing}: the Hugging Face model id or local model directory that writes the pairs, the device it runs on and the precision its weights are mapped at; or write them through Stado's inference alternatives with --generator brama --generator-model <route>",
     test: "tests/pairs/synthesize.sh::a_local_generator_without_a_model_is_refused",
 };
+
+/// The refusal of a local generator not given every setting it is loaded
+/// with, each of `given` a flag and whether it was given; none when every
+/// one was.
+pub fn local_unnamed(trait_description: &str, given: &[(&str, bool)]) -> Option<wisent_errors::Fault> {
+    let missing: Vec<&str> = given.iter().filter(|(_, named)| !named).map(|(flag, _)| *flag).collect();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(crate::failures::refuse(&MODEL_MISSING, &[("missing", &missing.join(", ")), ("trait", trait_description)]))
+}
 
 pub static ROUTE_MISSING: Cause = Cause {
     id: "route-missing",
@@ -133,7 +144,7 @@ pub static NO_PAIRS: Cause = Cause {
 /// alternatives answer.
 pub static SYNTHESIZE: Operation = Operation {
     id: "ster.pairs.synthesize",
-    entries: &["ster pairs synthesize", "ster request pairs/synthesize"],
+    entries: &[concat!(crate::own_program!(), " pairs synthesize"), concat!(crate::own_program!(), " request pairs/synthesize")],
     uses: &[
         &crate::failures::inference::INFERENCE,
         &crate::failures::model::weights::LOAD,

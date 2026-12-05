@@ -9,6 +9,7 @@ use wisent_errors::{Cause, Code, Operation};
 use super::super::file::FILE;
 use super::super::inference::INFERENCE;
 use super::super::model::weights::LOAD;
+use super::super::runtime::{generate::VECTORS, steer::STEER};
 use super::rows::ROWS;
 use super::{CALIBRATE, CALIBRATION, EXAMPLES, REQUEST};
 
@@ -19,7 +20,7 @@ const DOCS: &str = page!("decide-pipeline");
 pub const SCHEMA_FORM: &str = "{\"domain\": \"<what the states are>\", \"questions\": {<id>: <question>}}, as docs/guide/decisions.md gives it";
 
 macro_rules! pipeline_cause {
-    ($name:ident, $id:literal, $code:expr, $usage:literal, $failed:literal, $cause:literal, $observed:literal, $remedy:literal, $test:literal) => {
+    ($name:ident, $id:literal, $code:expr, $usage:literal, $failed:literal, $cause:literal, $observed:literal, $remedy:expr, $test:literal) => {
         pub static $name: Cause = Cause {
             id: $id,
             code: $code,
@@ -70,7 +71,7 @@ pipeline_cause!(ROWS_NONE, "rows-none", Code::Config, false,
 /// kept, in the refusal.
 pub static IMPORT: Operation = Operation {
     id: "ster.decisions.import",
-    entries: &["ster decisions import"],
+    entries: &[concat!(crate::own_program!(), " decisions import")],
     uses: &[&QUESTION, &ROWS, &EXAMPLES, &FILE],
     summary: "read a JSONL export of context/options/label rows into one labelled choice question per row, reporting each refused row under its cause",
     docs: DOCS,
@@ -112,7 +113,7 @@ pipeline_cause!(NONE_WRITTEN, "none-written", Code::Refused, false,
 /// Labelled decisions written by a model.
 pub static SYNTHESIZE: Operation = Operation {
     id: "ster.decisions.synthesize",
-    entries: &["ster decisions synthesize"],
+    entries: &[concat!(crate::own_program!(), " decisions synthesize")],
     uses: &[&REQUEST, &INFERENCE, &EXAMPLES, &FILE],
     summary: "write states for every option of every question a schema asks through Stado's inference alternatives, each labelled with the option it was written for",
     docs: DOCS,
@@ -130,7 +131,7 @@ pipeline_cause!(HOLDOUT_OUTSIDE, "holdout-outside", Code::Config, true,
 /// A set parted into training and held-out examples.
 pub static SPLIT: Operation = Operation {
     id: "ster.decisions.split",
-    entries: &["ster decisions split"],
+    entries: &[concat!(crate::own_program!(), " decisions split")],
     uses: &[&EXAMPLES, &FILE],
     summary: "part a labelled set into a training set and a held-out set by a seeded shuffle, and write both",
     docs: DOCS,
@@ -138,13 +139,21 @@ pub static SPLIT: Operation = Operation {
     causes: &[&HOLDOUT_OUTSIDE],
 };
 
-/// A model measured on a labelled set.
+pipeline_cause!(PREDICTION_UNNAMED, "prediction-unnamed", Code::Refused, false,
+    "reading question '{question}' of example {example}",
+    "the model's probabilities put the most mass on option {picked}, and the question names {count} option(s), so that option names no answer",
+    "picked option: {picked}; options: {count}; probabilities: {probabilities}",
+    concat!("report this to ", crate::own_name!(), "'s maintainers with the example set and model: the read gave a probability for an option the question does not have"),
+    "tests/decide/steering.sh::a_prediction_outside_the_options_is_refused");
+
+/// A model measured on a labelled set, and under steering artifacts when
+/// named.
 pub static BENCHMARK: Operation = Operation {
     id: "ster.decisions.benchmark",
-    entries: &["ster decisions benchmark"],
-    uses: &[&CALIBRATE, &EXAMPLES, &CALIBRATION, &LOAD, &FILE],
-    summary: "answer every labelled question of a set with a model, score accuracy, likelihood and calibration per question type, and write the report",
+    entries: &[concat!(crate::own_program!(), " decisions benchmark")],
+    uses: &[&CALIBRATE, &EXAMPLES, &CALIBRATION, &VECTORS, &LOAD, &STEER, &FILE],
+    summary: "answer every labelled question of a set with a model, unsteered and, when steering artifacts are named, steered, score accuracy, likelihood and calibration per question type, list every question's gold, prediction and option probabilities, and write the report",
     docs: DOCS,
     warnings: &[],
-    causes: &[],
+    causes: &[&PREDICTION_UNNAMED],
 };

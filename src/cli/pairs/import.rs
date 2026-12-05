@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::Args;
-use serde_json::json;
+use wisent_errors::Fallible as Result;
+use argumenty::Arguments;
+use dane::json;
 use ster::pairs::benchmark::{self, Benchmark, ChoiceFields, ImportOptions};
 
-#[derive(Debug, Args)]
+#[derive(Debug, Arguments)]
 pub(super) struct ImportArgs {
     /// Which export SOURCE is: truthfulqa, dna, livecodebench, bipo,
     /// choices (multiple-choice rows of any dataset, read through --question,
@@ -45,8 +45,7 @@ pub(super) struct ImportArgs {
     /// Keep this many pairs, drawn with --seed; every pair when omitted.
     #[arg(long)]
     count: Option<usize>,
-    /// Seed for the drawn pairs and TruthfulQA's pick among incorrect answers; Ster assumes none.
-    #[arg(long)]
+    #[arg(long, help = concat!("Seed for the drawn pairs and TruthfulQA's pick among incorrect answers; ", ster::own_name!(), " assumes none"))]
     seed: u64,
     /// Trait name written on the set; defaults to the benchmark name.
     #[arg(long = "trait")]
@@ -70,6 +69,7 @@ pub(super) fn run(args: ImportArgs) -> Result<()> {
         examples: args.examples,
         fields: ChoiceFields::from_parts(
             benchmark,
+            &format!("`{} pairs import --benchmark {}`", ster::names::PROGRAM, benchmark.name()),
             args.question,
             args.choices,
             args.answer,

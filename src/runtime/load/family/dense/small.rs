@@ -1,6 +1,8 @@
 //! Llama-shaped families that add a key or two to Llama's block.
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
+
+use crate::names::NAME;
 
 use crate::model::{
     Activation, Architecture, FeedForwardKind, Names, NormKind, Positions, QueryKeyNorm,
@@ -214,7 +216,7 @@ pub(in crate::runtime::load::family) fn configure(
             Unimplemented,
             in raw,
             ["model_type"],
-            "model architecture {other:?} has no decoder in this Ster build"
+            "model architecture {other:?} has no decoder in this {NAME} build"
         ),
     }
     Ok(())

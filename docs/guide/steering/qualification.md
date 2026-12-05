@@ -14,7 +14,7 @@ artifacts, and removes only its own fixture state.
 
 Provide the candidate and experiment in an ignored environment file:
 
-- `STER`: absolute candidate executable path.
+- `BINARY`: absolute candidate executable path.
 - `STER_TEST_SOURCE_REVISION`: full committed source revision of that artifact.
 - `STER_TEST_BINARY_SHA256`: executable digest from the qualification build.
 - `STER_TEST_MODEL_SPEC`: absolute native fixture declaration path; the
@@ -202,5 +202,5 @@ Every token must carry its index in order, and `min`, `max` and `mean` must be
 those of the scores; a text file must score as the text does, and both
 surfaces must answer the same scores. A layer the artifact carries no vector
 at, a layer the model lacks, an empty text, no text, a text and a text file
-both given, and a request with no model refuse. `STER` selects the binary.
-Reports are retained under `target/real-tests/steering/`.
+both given, and a request with no model refuse. `BINARY` selects the binary.
+Reports are retained under `<checkout>/target/real-tests/steering/`.

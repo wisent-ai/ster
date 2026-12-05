@@ -4,14 +4,16 @@ Every declared way the commands that read a model's states and fit or
 measure directions fail: choosing the layers `--layers` names, reading a
 prompt set, fitting a direction by `--method`, holding pairs out to rank on,
 `vector train`, `optimize`, `curve` and `evaluate`, `vector compare`,
-`vector project` and `vector score`, `extract` and `parity`. Reading a
-steering artifact is on [steering.md](steering.md), loading a model on
+`vector project` and `vector score`, `extract` and `parity`, ITI and sparse
+autoencoders, llama.cpp control vectors (`vector export`, `vector import`),
+`vector sweep` and `vector combine`. Reading a steering artifact is on
+[steering.md](steering.md), loading a model on
 [model-load.md](model-load.md), and how a refusal reads and which status it
 exits with on [How Ster fails](../errors.md).
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/workflow.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -117,20 +119,97 @@ Started through: run only by the functionalities that use it. Uses: `ster.file`.
 
 ## `ster.vector.direction`
 
-fit a unit direction on one layer's reads of the pairs' positive and negative sides by caa, pca or logistic, and score a direction by how it orders them
+fit a unit direction on one layer's reads of the pairs' positive and negative sides by caa, pca, logistic, median or lda with the settings stated, or draw a seeded random one at their width, keep the positions asked for, and score a direction by how it orders them
 
-Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.vector.direction`: 7 declared cause(s) of its own.
+Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.vector.direction`: 14 declared cause(s) of its own.
 
 <a id="ster-vector-direction-method-unknown"></a>
 
 ### `ster.vector.direction.method-unknown`
 
 - **What failed:** choosing the direction estimator --method {value}
-- **Cause:** unknown training method "{value}": Ster fits a direction by contrastive activation addition (caa), the leading principal direction (pca) or a logistic probe (logistic), and by nothing else
-- **Observed state shown:** --method (a request's method) "{value}"; expected caa, pca, or logistic
-- **Fix:** give --method caa, pca or logistic
+- **Cause:** unknown training method "{value}": Ster fits a direction by contrastive activation addition (caa), the leading principal direction (pca), a logistic probe (logistic), the median of the pair differences (median) or Fisher's discriminant (lda), or draws a seeded control direction (random), and by nothing else
+- **Observed state shown:** --method (a request's method) "{value}"; expected caa, pca, logistic, median, lda, or random
+- **Fix:** give --method caa, pca, logistic, median, lda or random
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/steering/vectors/layers.sh::an_unknown_method_is_refused`
+
+<a id="ster-vector-direction-setting-invalid"></a>
+
+### `ster.vector.direction.setting-invalid`
+
+- **What failed:** reading the estimator setting {setting}
+- **Cause:** {setting} must be {bound}, and no fit runs with {value}
+- **Observed state shown:** {setting} {value}
+- **Fix:** give {setting} {bound}, or leave it out to fit with its stated default
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/settings.sh::a_setting_no_fit_runs_with_is_refused`
+
+<a id="ster-vector-direction-shrinkage-missing"></a>
+
+### `ster.vector.direction.shrinkage-missing`
+
+- **What failed:** choosing the direction estimator --method lda
+- **Cause:** lda needs --lda-shrinkage, the weight of the identity added to the covariance it inverts, and Ster assumes none
+- **Observed state shown:** --method lda without --lda-shrinkage (a request's ldaShrinkage)
+- **Fix:** give --lda-shrinkage, a number above 0 such as 0.1
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/settings.sh::lda_without_a_shrinkage_is_refused`
+
+<a id="ster-vector-direction-position-unknown"></a>
+
+### `ster.vector.direction.position-unknown`
+
+- **What failed:** choosing the positions a read keeps
+- **Cause:** {given} is not a position a read keeps
+- **Observed state shown:** --position {given}; expected last, mean or answer-mean
+- **Fix:** give --position last (the last token), mean (every token) or answer-mean (the answer's tokens after a pair's prompt)
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/positions.sh::an_unknown_position_is_refused`
+
+<a id="ster-vector-direction-position-promptless"></a>
+
+### `ster.vector.direction.position-promptless`
+
+- **What failed:** reading pair {index} at --position answer-mean
+- **Cause:** answer-mean averages the tokens of each side's answer after the pair's prompt, and pair {index} states no prompt
+- **Observed state shown:** pair {index}: no prompt
+- **Fix:** give every pair a prompt, or read the sides with --position last or mean
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/positions.sh::answer_mean_without_a_prompt_is_refused`
+
+<a id="ster-vector-direction-position-pairless"></a>
+
+### `ster.vector.direction.position-pairless`
+
+- **What failed:** exporting a prompt set's states at --position answer-mean
+- **Cause:** answer-mean reads the answer after a pair's prompt, and a prompt set holds prompts, not pairs
+- **Observed state shown:** --position answer-mean on extract
+- **Fix:** give extract --position last or mean
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/positions.sh::answer_mean_on_a_prompt_set_is_refused`
+
+<a id="ster-vector-direction-seed-missing"></a>
+
+### `ster.vector.direction.seed-missing`
+
+- **What failed:** drawing a random direction
+- **Cause:** --method random draws its direction from a seed, and none was given; Ster assumes no seed
+- **Observed state shown:** --method random without --seed (a request and ster vector curve take no seed)
+- **Fix:** give ster vector train --method random a --seed, such as --seed 1, or fit the direction with caa, pca, logistic, median or lda
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/layers.sh::a_random_method_without_a_seed_is_refused`
+
+<a id="ster-vector-direction-seed-unused"></a>
+
+### `ster.vector.direction.seed-unused`
+
+- **What failed:** choosing the direction estimator --method {method}
+- **Cause:** --seed {seed} is read only by --method random, and {method} fits its direction from the pairs with no seed
+- **Observed state shown:** --method {method} --seed {seed}
+- **Fix:** leave --seed out, or draw a control direction with --method random --seed {seed}
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/vectors/layers.sh::a_seed_for_a_fitted_method_is_refused`
 
 <a id="ster-vector-direction-examples-unequal"></a>
 
@@ -587,3 +666,220 @@ Started through: `ster parity`, `ster request parity`. Uses: `ster.file`, `ster.
 - **Fix:** save the states of at least one position
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/steering/vectors/parity.sh::a_tensor_without_positions_is_refused`
+
+## `ster.vector.iti`
+
+read every attention head's output on both sides of every pair, rank the heads by a logistic probe's accuracy on held-out pairs, and write the chosen heads' mass-mean shifts, mapped into the residual stream through each layer's output projection, as a steering artifact
+
+Started through: `ster vector iti`, `ster request vector/iti`. Uses: `ster.vector.holdout`, `ster.vector.direction`. Failure catalogue `ster.vector.iti`: 3 declared cause(s) of its own.
+
+<a id="ster-vector-iti-heads-none"></a>
+
+### `ster.vector.iti.heads-none`
+
+- **What failed:** choosing the attention heads an intervention moves
+- **Cause:** --heads 0 keeps no head, so the intervention would move nothing
+- **Observed state shown:** --heads 0
+- **Fix:** give --heads at least 1, such as 8
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/iti.sh::no_head_is_refused`
+
+<a id="ster-vector-iti-heads-too-many"></a>
+
+### `ster.vector.iti.heads-too-many`
+
+- **What failed:** choosing the attention heads an intervention moves
+- **Cause:** --heads {heads} asks for more heads than the {available} the selected layers hold
+- **Observed state shown:** --heads {heads}; layers {layers} hold {available} heads
+- **Fix:** give --heads at most {available}, or select more layers
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/iti.sh::more_heads_than_the_layers_hold_are_refused`
+
+<a id="ster-vector-iti-heads-absent"></a>
+
+### `ster.vector.iti.heads-absent`
+
+- **What failed:** reading the attention heads of layer {layer} of {model}
+- **Cause:** layer {layer} mixes its positions without attention heads (a state-space, convolution or recurrent mixer), so it has no head output to probe
+- **Observed state shown:** layer {layer}: no attention output was read
+- **Fix:** select only layers that attend with --layers
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/iti.sh::a_layer_without_attention_heads_is_refused`
+
+## `ster.vector.sae`
+
+read a sparse autoencoder in SAELens' or Gemma Scope's layout, write one feature's decoder direction as a steering artifact, and rank its features by how much more the pairs' positive sides activate them
+
+Started through: `ster vector sae feature`, `ster vector sae rank`, `ster request vector/sae-feature`, `ster request vector/sae-rank`. Uses: `ster.vector.direction`. Failure catalogue `ster.vector.sae`: 5 declared cause(s) of its own.
+
+<a id="ster-vector-sae-sae-unreadable"></a>
+
+### `ster.vector.sae.sae-unreadable`
+
+- **What failed:** reading the sparse autoencoder at {path}
+- **Cause:** {path} holds neither SAELens' cfg.json and sae_weights.safetensors nor Gemma Scope's params.npz: {error}
+- **Observed state shown:** {path}: {error}
+- **Fix:** name a directory (or --sae-path inside a Hugging Face repository) that holds cfg.json and sae_weights.safetensors, or params.npz
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/sae.sh::a_directory_without_an_autoencoder_is_refused`
+
+<a id="ster-vector-sae-sae-shape"></a>
+
+### `ster.vector.sae.sae-shape`
+
+- **What failed:** reading the sparse autoencoder at {path}
+- **Cause:** its {tensor} is {found}, where an autoencoder of {features} features over a {width}-wide stream holds {expected}
+- **Observed state shown:** {tensor}: {found}
+- **Fix:** name an autoencoder whose W_enc, W_dec, b_enc and b_dec agree on its width and feature count
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/sae.sh::weights_of_disagreeing_shapes_are_refused`
+
+<a id="ster-vector-sae-sae-width"></a>
+
+### `ster.vector.sae.sae-width`
+
+- **What failed:** reading {model}'s layer {layer} through the sparse autoencoder at {path}
+- **Cause:** the autoencoder reads a {width}-wide stream and the model's is {hidden} wide
+- **Observed state shown:** autoencoder d_in: {width}; model hidden_size: {hidden}
+- **Fix:** use the autoencoder trained on this model's residual stream
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/sae.sh::an_autoencoder_of_another_width_is_refused`
+
+<a id="ster-vector-sae-feature-past"></a>
+
+### `ster.vector.sae.feature-past`
+
+- **What failed:** taking feature {feature} of the sparse autoencoder at {path}
+- **Cause:** the autoencoder has features 0 to {last}, and {feature} is past them
+- **Observed state shown:** --feature {feature}; d_sae {features}
+- **Fix:** name a feature from 0 to {last}
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/sae.sh::a_feature_past_the_autoencoder_is_refused`
+
+<a id="ster-vector-sae-top-none"></a>
+
+### `ster.vector.sae.top-none`
+
+- **What failed:** ranking the sparse autoencoder's features
+- **Cause:** --top 0 ranks no feature
+- **Observed state shown:** --top 0
+- **Fix:** give --top at least 1, such as 10
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/sae.sh::ranking_no_feature_is_refused`
+
+## `ster.vector.interop`
+
+write a steering artifact as a llama.cpp control vector (direction.N tensors in a GGUF file, N counted from 1) and read one back as a steering artifact of the model it is imported for
+
+Started through: `ster vector export`, `ster vector import`. Uses: `ster.vector.direction`. Failure catalogue `ster.vector.interop`: 3 declared cause(s) of its own.
+
+<a id="ster-vector-interop-control-unreadable"></a>
+
+### `ster.vector.interop.control-unreadable`
+
+- **What failed:** reading the control vector {path}
+- **Cause:** {path} is not a llama.cpp control vector: {error}
+- **Observed state shown:** {path}: {error}
+- **Fix:** name a GGUF file whose general.architecture is controlvector, as repeng's export_gguf and llama.cpp's cvector-generator write
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/interop.sh::a_file_that_is_no_control_vector_is_refused`
+
+<a id="ster-vector-interop-control-width"></a>
+
+### `ster.vector.interop.control-width`
+
+- **What failed:** reading the control vector {path} for {model}
+- **Cause:** its {tensor} holds {found} values, and {model}'s residual stream is {hidden} wide
+- **Observed state shown:** {tensor}: {found} values; hidden_size {hidden}
+- **Fix:** import the control vector against the model it was made for
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/interop.sh::a_control_vector_of_another_width_is_refused`
+
+<a id="ster-vector-interop-control-layer"></a>
+
+### `ster.vector.interop.control-layer`
+
+- **What failed:** reading the control vector {path} for {model}
+- **Cause:** its {tensor} is added after layer {index} as llama.cpp counts them from 1, and {model}'s layers are 1 to {count} that way
+- **Observed state shown:** {tensor}; {count} layers
+- **Fix:** import the control vector against the model it was made for
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/interop.sh::a_control_vector_past_the_model_is_refused`
+
+## `ster.vector.sweep`
+
+answer a prompt set with an artifact at every strength, at every layer it carries or at each named layer alone, and score every answer along a probe artifact as the steered model read it and by its likelihood under the unsteered model
+
+Started through: `ster vector sweep`. Uses: `ster.prompts`, `ster.vector.direction`. Failure catalogue `ster.vector.sweep`: 2 declared cause(s) of its own.
+
+<a id="ster-vector-sweep-strengths-none"></a>
+
+### `ster.vector.sweep.strengths-none`
+
+- **What failed:** sweeping the strengths of {vector}
+- **Cause:** a sweep answers the prompts at each strength it is given, and it was given none
+- **Observed state shown:** --strengths ""
+- **Fix:** give the strengths to answer at, comma-separated, such as --strengths 0,2,4,8
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/sweep.sh::a_sweep_of_no_strength_is_refused`
+
+<a id="ster-vector-sweep-layer-unswept"></a>
+
+### `ster.vector.sweep.layer-unswept`
+
+- **What failed:** sweeping the layers of {vector}
+- **Cause:** --layers names layer {layer}, and the artifact carries layers {carried}, so it steers nothing there
+- **Observed state shown:** --layers {layers}; the artifact carries {carried}
+- **Fix:** give --layers some of {carried}, or leave it out to steer every layer the artifact carries at once
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/sweep.sh::a_layer_the_artifact_lacks_is_refused`
+
+## `ster.vector.combine`
+
+write one steering artifact as the weighted sum of others' directions at every layer any of them carries, with named directions projected out, made unit-length, the length each layer's sum had kept
+
+Started through: `ster vector combine`. Uses: `ster.vector.direction`. Failure catalogue `ster.vector.combine`: 4 declared cause(s) of its own.
+
+<a id="ster-vector-combine-term-unreadable"></a>
+
+### `ster.vector.combine.term-unreadable`
+
+- **What failed:** reading the term {given}
+- **Cause:** a term is an artifact's path and the weight it is added at, path:weight, and {given} {why}
+- **Observed state shown:** --term {given}
+- **Fix:** give each term as path:weight, such as --term calm.json:1 --term verbose.json:-0.5
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/combine.sh::a_term_without_its_weight_is_refused`
+
+<a id="ster-vector-combine-terms-none"></a>
+
+### `ster.vector.combine.terms-none`
+
+- **What failed:** combining steering artifacts
+- **Cause:** a combination is the weighted sum of its terms, and it was given none
+- **Observed state shown:** --term given 0 times
+- **Fix:** give at least one --term path:weight
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/steering/combine.sh::a_combination_of_no_term_is_refused`
+
+<a id="ster-vector-combine-models-differ"></a>
+
+### `ster.vector.combine.models-differ`
+
+- **What failed:** combining steering artifacts
+- **Cause:** {path} is a direction of {model} ({hidden} wide), and {first} one of {first_model} ({first_hidden} wide), so their sum is a direction of neither
+- **Observed state shown:** {path}: {model}, {hidden} wide; {first}: {first_model}, {first_hidden} wide
+- **Fix:** combine artifacts trained for one model
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/combine.sh::artifacts_of_two_models_are_refused`
+
+<a id="ster-vector-combine-combined-lengthless"></a>
+
+### `ster.vector.combine.combined-lengthless`
+
+- **What failed:** combining steering artifacts at layer {layer}
+- **Cause:** the weighted sum at layer {layer}, with the directions it is made orthogonal to written out, has no length, so it points nowhere
+- **Observed state shown:** length {length} at layer {layer}
+- **Fix:** change the weights, or project out fewer directions, so something of the sum is left at that layer
+- **Code:** `config`, exit 1; retrying unchanged will not help
+- **Test:** `tests/steering/combine.sh::a_sum_that_cancels_is_refused`

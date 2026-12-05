@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FAILURE, SUCCESS, USAGE, digest, qualify } from '../qualification/runtime.mjs';
+import { ENVIRONMENT_PREFIX } from "../support/names.mjs";
 
 await qualify('tokenizer', async run => {
-    const declaration = realpathSync(run.input('STER_TEST_TOKENIZER_SPEC'));
+    const declaration = realpathSync(run.input(`${ENVIRONMENT_PREFIX}TEST_TOKENIZER_SPEC`));
     const originalBytes = readFileSync(declaration);
     const input = JSON.parse(originalBytes);
     run.report.inputs = [{ path: declaration, sha256: digest(originalBytes) }];

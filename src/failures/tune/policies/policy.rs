@@ -7,7 +7,7 @@ use wisent_errors::{Cause, Code, Operation};
 
 use super::DOCS;
 
-const FIX_SOURCE: &str = "give --reward length, the path of an artifact ster tune reward wrote, or https://<host>/<path>#/<json pointer> of a scorer";
+const FIX_SOURCE: &str = concat!("give --reward length, the path of an artifact ", crate::own_program!(), " tune reward wrote, or https://<host>/<path>#/<json pointer> of a scorer");
 
 pub static SOURCE_BLANK: Cause = Cause {
     id: "source-blank",
@@ -62,10 +62,10 @@ pub static BEARER_EMPTY: Cause = Cause {
     code: Code::Auth,
     usage: false,
     exit: None,
-    failed: "reading STER_REWARD_BEARER for the reward scorer",
-    cause: "STER_REWARD_BEARER is present but empty",
-    observed: "STER_REWARD_BEARER: {bytes} bytes, all whitespace; the scorer: {url}",
-    remedy: "set STER_REWARD_BEARER to the scorer's bearer token, or unset it for a scorer that needs none",
+    failed: concat!("reading ", crate::own_environment_prefix!(), "REWARD_BEARER for {service}"),
+    cause: concat!(crate::own_environment_prefix!(), "REWARD_BEARER is present but empty"),
+    observed: concat!(crate::own_environment_prefix!(), "REWARD_BEARER: {bytes} bytes, all whitespace; {service}: {url}"),
+    remedy: concat!("set ", crate::own_environment_prefix!(), "REWARD_BEARER to the bearer token of {service}, or unset it for one that needs none"),
     test: "tests/tuning/runs/reward.sh::an_empty_scorer_bearer_is_refused",
 };
 
@@ -74,10 +74,10 @@ pub static BEARER_NOT_UNICODE: Cause = Cause {
     code: Code::Auth,
     usage: false,
     exit: None,
-    failed: "reading STER_REWARD_BEARER for the reward scorer",
-    cause: "STER_REWARD_BEARER is not valid Unicode, so it cannot be sent as a header",
-    observed: "STER_REWARD_BEARER holds {bytes} bytes that are not UTF-8; the scorer: {url}",
-    remedy: "set STER_REWARD_BEARER to the scorer's bearer token as text",
+    failed: concat!("reading ", crate::own_environment_prefix!(), "REWARD_BEARER for {service}"),
+    cause: concat!(crate::own_environment_prefix!(), "REWARD_BEARER is not valid Unicode, so it cannot be sent as a header"),
+    observed: concat!(crate::own_environment_prefix!(), "REWARD_BEARER holds {bytes} bytes that are not UTF-8; {service}: {url}"),
+    remedy: concat!("set ", crate::own_environment_prefix!(), "REWARD_BEARER to the bearer token of {service} as text"),
     test: "tests/tuning/runs/reward.sh::a_scorer_bearer_that_is_not_text_is_refused",
 };
 
@@ -100,7 +100,7 @@ pub static SCORER_REFUSED: Cause = Cause {
     exit: None,
     failed: "asking the reward scorer {url} for the score of one completion",
     cause: "the reward scorer {url} answered HTTP {status}, which says the request itself is wrong: it takes another body than an object of `prompt` and `text` or another address",
-    observed: "HTTP {status}; STER_REWARD_BEARER {bearer}; the scorer's body: {body}",
+    observed: concat!("HTTP {status}; ", crate::own_environment_prefix!(), "REWARD_BEARER {bearer}; the scorer's body: {body}"),
     remedy: "name in --reward the scorer address that takes an object of `prompt` and `text`; the scorer's body says what it expected",
     test: "tests/tuning/runs/reward.sh::a_scorer_answering_an_error_status_is_refused",
 };
@@ -112,8 +112,8 @@ pub static SCORER_UNAUTHORIZED: Cause = Cause {
     exit: None,
     failed: "asking the reward scorer {url} for the score of one completion",
     cause: "the reward scorer {url} answered HTTP {status}: it does not accept the bearer token sent, or wants one and none was sent",
-    observed: "HTTP {status}; STER_REWARD_BEARER {bearer}; the scorer's body: {body}",
-    remedy: "set STER_REWARD_BEARER to a token the scorer at {url} accepts, then run again",
+    observed: concat!("HTTP {status}; ", crate::own_environment_prefix!(), "REWARD_BEARER {bearer}; the scorer's body: {body}"),
+    remedy: concat!("set ", crate::own_environment_prefix!(), "REWARD_BEARER to a token the scorer at {url} accepts, then run again"),
     test: "tests/tuning/runs/reward.sh::a_scorer_refusing_the_bearer_is_refused",
 };
 
@@ -147,10 +147,10 @@ pub static SCORER_ANSWER_UNREADABLE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "reading the reward scorer's answer from {url}",
-    cause: "the answer broke off before it was read whole: the scorer closed the connection midway",
+    cause: "the answer could not be read whole: the connection broke off midway, or its body does not decode as the Content-Encoding the scorer declared",
     observed: "url: {url}; error kind {kind}; the client answered: {error}",
-    remedy: "run again; when it repeats, check that the scorer at {url} finishes its answers",
-    test: "tests/tuning/runs/reward.sh::a_scorer_answer_that_breaks_off_is_refused",
+    remedy: "run again; when it repeats, check that the scorer at {url} finishes its answers and encodes them as its Content-Encoding header says",
+    test: "tests/tuning/runs/reward.sh::a_scorer_answer_that_does_not_decode_is_refused",
 };
 
 pub static SCORER_NOT_TEXT: Cause = Cause {
@@ -160,7 +160,7 @@ pub static SCORER_NOT_TEXT: Cause = Cause {
     exit: None,
     failed: "reading the reward scorer's answer from {url}",
     cause: "the scorer {url} answered bytes that are not UTF-8 text, and a score is read from a JSON document",
-    observed: "url: {url}; the client answered: {error}",
+    observed: "url: {url}; reading the answer as UTF-8: {error}",
     remedy: "name a scorer address in --reward that answers a JSON document",
     test: "tests/tuning/runs/reward.sh::a_scorer_answer_that_is_not_text_is_refused",
 };
@@ -207,10 +207,46 @@ pub static GROUP_SPREAD_NOT_FINITE: Cause = Cause {
     usage: false,
     exit: None,
     failed: "normalizing the rewards of the group sampled for one prompt",
-    cause: "every conversation's reward is finite, and the group's mean or variance is not: the rewards lie so far apart that their squared spread overflows, so no advantage can be taken from them; the group is refused before a policy update",
+    cause: "every conversation's reward is finite, and the group's mean or variance is not: the rewards are so large that their sum overflows, or lie so far apart that their squared spread does, so no advantage can be taken from them; the group is refused before a policy update",
     observed: "{count} conversations, rewards {rewards}: mean {mean}, variance {variance}; reward source: {source}",
     remedy: "use a reward source whose numbers stay below 1e150, so their squares stay finite: rescale the scorer's answer",
-    test: "tests/tuning/runs/reward.sh::rewards_too_far_apart_are_refused",
+    test: "tests/tuning/runs/reward.sh::rewards_too_large_to_average_are_refused",
+};
+
+pub static RENDERING_UNRECORDED: Cause = Cause {
+    id: "rendering-unrecorded",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "loading the reward artifact {path} as the judge",
+    cause: concat!("the artifact's training report does not record {field}, so how its pairs were rendered is unknown, and a judge scoring completions in another rendering than it was trained on reads a space it was not fitted in: it was written by an older ", crate::own_name!(), " or edited by hand"),
+    observed: "the report's {field}: {value}",
+    remedy: concat!("train the reward artifact again with ", crate::own_program!(), " tune reward, which records the chat template, whether its pairs carried prompts and whether they showed images"),
+    test: "tests/tuning/runs/reward.sh::a_reward_artifact_without_its_rendering_is_refused",
+};
+
+pub static RENDERING_LOST: Cause = Cause {
+    id: "rendering-lost",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "loading the reward artifact {path} as the judge",
+    cause: "the reward artifact was trained on pairs its model's chat template rendered, and the model now resolves no template, so its completions cannot be rendered the way the judge was trained on them",
+    observed: "chat template when trained: applied; now: {status}",
+    remedy: "give the model back the tokenizer_config.json or chat_template.jinja it was trained with, or train the reward artifact again on the model as it is",
+    test: "tests/tuning/runs/reward.sh::a_reward_artifact_whose_template_is_gone_is_refused",
+};
+
+pub static IMAGES_UNSHOWN: Cause = Cause {
+    id: "images-unshown",
+    code: Code::Config,
+    usage: false,
+    exit: None,
+    failed: "judging the completions of prompt {index} with the reward artifact {path}",
+    cause: "prompt {index} shows {count} image(s), and the reward artifact was trained on pairs without images, so it would judge answers about images it has never been shown, and its scores would look ordinary",
+    observed: "prompt {index}: {count} image(s); the artifact's pair_images: false",
+    remedy: concat!("train the reward artifact with ", crate::own_program!(), " tune reward on pairs that show the images, or give prompts without images"),
+    test: "tests/tuning/runs/reward.sh::a_text_reward_artifact_is_refused_for_prompts_with_images",
 };
 
 /// Choosing the reward and scoring each sampled completion with it.
@@ -218,7 +254,7 @@ pub static REWARD: Operation = Operation {
     id: "ster.tune.reward",
     entries: &[],
     uses: &[],
-    summary: "resolve --reward to the length reward, an outside scorer posted the prompt and text over HTTP, or a reward artifact, and score each sampled completion with it",
+    summary: "resolve --reward to the length reward, an outside scorer posted the prompt and text over HTTP (never the prompt's images), or a reward artifact rendering each completion as it was trained, after its prompt's images when its pairs showed images, and score each sampled completion with it",
     docs: DOCS,
     warnings: &[],
     causes: &[
@@ -239,5 +275,8 @@ pub static REWARD: Operation = Operation {
         &SCORER_NO_NUMBER,
         &REWARD_NOT_FINITE,
         &GROUP_SPREAD_NOT_FINITE,
+        &RENDERING_UNRECORDED,
+        &RENDERING_LOST,
+        &IMAGES_UNSHOWN,
     ],
 };

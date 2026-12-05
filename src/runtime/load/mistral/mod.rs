@@ -7,8 +7,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::{Map, Value};
+use crate::names::NAME;
+
+use wisent_errors::Fallible as Result;
+use dane::{Map, Value};
 
 mod blocks;
 mod eos;
@@ -45,7 +47,7 @@ impl Layout {
     /// The config file this layout reads.
     pub fn config_file(self) -> &'static str {
         match self {
-            Self::Transformers | Self::Gguf => "config.json",
+            Self::Transformers | Self::Gguf => "config.json", // decision-file: Transformers' own config name, which this layout reads.
             Self::Mistral => "params.json",
         }
     }
@@ -149,7 +151,7 @@ pub fn transformers_config(params: Value, path: &Path) -> Result<Value> {
                 refused!(
                     Unimplemented,
                     ["moe" => Value::Object(moe.clone())],
-                    "{} declares experts without shared ones (Mixtral's layout); Ster reads Mistral's own format for dense models and Mistral Large 3 only, so use the Transformers conversion",
+                    "{} declares experts without shared ones (Mixtral's layout); {NAME} reads Mistral's own format for dense models and Mistral Large 3 only, so use the Transformers conversion",
                     path.display()
                 );
             }

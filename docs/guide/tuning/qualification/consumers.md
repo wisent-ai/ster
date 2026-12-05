@@ -16,7 +16,7 @@ and generation declarations apply where listed:
 
 | Input | Used by | Meaning |
 |---|---|---|
-| `STER` | All | Absolute candidate executable path |
+| `BINARY` | All | Absolute candidate executable path |
 | `STER_TEST_SOURCE_REVISION` | All | Exact committed revision used to build that candidate |
 | `STER_TEST_BINARY_SHA256` | All | Digest retained by the candidate build |
 | `STER_TEST_MODEL_SPEC` | All | Absolute native model-fixture declaration |

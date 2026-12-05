@@ -6,8 +6,8 @@ pub(in crate::runtime::load::family) mod step;
 
 use std::path::Path;
 
-use anyhow::Result;
-use serde_json::Value;
+use wisent_errors::Fallible as Result;
+use dane::Value;
 
 use crate::runtime::load::family::classic::loops::deci_intermediate;
 use crate::runtime::load::family::keys::glm::{chatglm_keys, nemotron_puzzle_keys};
@@ -44,7 +44,7 @@ pub(in crate::runtime::load) fn fill_llama_keys(
     if model_type == "dbrx" {
         let mut nested: Vec<(String, Value)> = Vec::new();
         for section in ["attn_config", "ffn_config"] {
-            if let Some(section) = stated::<&serde_json::Map<String, Value>>(raw, section, path)? {
+            if let Some(section) = stated::<&dane::Map<String, Value>>(raw, section, path)? {
                 nested.extend(section.iter().map(|(key, value)| (key.clone(), value.clone())));
             }
         }

@@ -10,7 +10,7 @@ refusal reads and which status it exits with is on
 
 Everything below the marker is
 `ster errors list --markdown --page docs/guide/errors/lora.md`;
-`tests/errors/pages.rs` and `tests/errors/catalogue.sh` refuse a page that
+`tests/errors/catalogue.sh` refuses a page that
 differs from it.
 
 <!-- generated: ster errors list --markdown -->
@@ -18,16 +18,16 @@ differs from it.
 
 read the rank, alpha, projections and layers of the LoRA adapters a run creates; every check but the layer count is made before a model loads
 
-Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.lora.spec`: 7 declared cause(s) of its own.
+Started through: run only by the functionalities that use it. Uses: none. Failure catalogue `ster.lora.spec`: 9 declared cause(s) of its own.
 
 <a id="ster-lora-spec-target-unknown"></a>
 
 ### `ster.lora.spec.target-unknown`
 
 - **What failed:** reading the adapter targets
-- **Cause:** unknown adapter target {target}; expected one of query, key, value, output, gate, up, down
+- **Cause:** unknown adapter target {target}; expected one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out
 - **Observed state shown:** --targets {targets}
-- **Fix:** name targets among query, key, value, output, gate, up and down (or q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj), comma-separated
+- **Fix:** name targets among query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in and state_out (or q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj, w1, w3, w2, in_proj, out_proj), comma-separated
 - **Code:** `config`, exit 2; retrying unchanged will not help
 - **Test:** `tests/tuning/runs/adapters.sh::an_unknown_target_is_refused_before_the_model_loads`
 
@@ -36,7 +36,7 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 ### `ster.lora.spec.targets-none`
 
 - **What failed:** reading the adapter targets
-- **Cause:** adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down
+- **Cause:** adapter spec names no targets; choose at least one of query, key, value, output, gate, up, down, expert_gate, expert_up, expert_down, state_in, state_out
 - **Observed state shown:** --targets {targets}
 - **Fix:** give --targets at least one projection, such as query,value
 - **Code:** `config`, exit 2; retrying unchanged will not help
@@ -96,6 +96,28 @@ Started through: run only by the functionalities that use it. Uses: none. Failur
 - **Fix:** train on a checkpoint whose config.json states num_hidden_layers of at least 1
 - **Code:** `config`, exit 1; retrying unchanged will not help
 - **Test:** `tests/tuning/runs/adapters.sh::a_model_without_layers_is_refused`
+
+<a id="ster-lora-spec-expert-decomposed"></a>
+
+### `ster.lora.spec.expert-decomposed`
+
+- **What failed:** reading the adapter spec
+- **Cause:** --dora decomposes each adapter against the weight it adapts, and {target} is one adapter shared by every routed expert of a layer, whose weights differ, so its magnitude has no one weight to be the norm of
+- **Observed state shown:** --dora; --targets {targets}
+- **Fix:** train expert targets without --dora, or leave expert_gate, expert_up and expert_down out of a decomposed adapter
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/tuning/runs/adapters.sh::a_decomposed_expert_adapter_is_refused_before_the_model_loads`
+
+<a id="ster-lora-spec-dora-quantized"></a>
+
+### `ster.lora.spec.dora-quantized`
+
+- **What failed:** reading the adapter spec
+- **Cause:** --dora rescales each adapted row to a magnitude measured against the base weight, and --precision {precision} holds the base's projection weights quantized, so the magnitudes would be measured against weights the run does not compute with
+- **Observed state shown:** --dora --precision {precision}
+- **Fix:** train a decomposed adapter at --precision f32, f16 or bf16, or drop --dora at {precision}
+- **Code:** `config`, exit 2; retrying unchanged will not help
+- **Test:** `tests/tuning/runs/adapters.sh::a_decomposed_adapter_on_a_quantized_base_is_refused_before_the_model_loads`
 
 ## `ster.lora.artifact`
 

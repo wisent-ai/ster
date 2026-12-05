@@ -20,3 +20,8 @@ Cargo.lock
 # the catalogue's page! declarations name, so a page moved into a sub-folder
 # breaks the link in each refusal already printed.
 docs/guide/errors
+
+# A feature contract: Stado's feature check judges each docs/features/<id>.md
+# whole, with all five of its sections, so a long one cannot be split.
+#   docs/features/steering.md — stado feature check
+docs/features/steering.md

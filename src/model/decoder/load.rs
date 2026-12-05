@@ -2,9 +2,9 @@
 //! keeps them, the embeddings, the stack of layers, the final norm and the
 //! head.
 
-use anyhow::Result;
-use candle_nn::{Linear, VarBuilder, embedding};
-use candle_transformers::models::llama::Config;
+use wisent_errors::Fallible as Result;
+use neurony::{Linear, VarBuilder, embedding};
+use transformatory::models::llama::Config;
 
 use crate::lora::Adapters;
 
@@ -43,7 +43,7 @@ impl SteeringLlama {
         config: Config,
         mut architecture: Architecture,
         adapters: Adapters,
-    ) -> candle_core::Result<Self> {
+    ) -> tensory::Result<Self> {
         // A multimodal checkpoint keeps the language model below a wrapper
         // (Gemma 3's `language_model`); the vision tower beside it is never
         // mapped. The head may sit outside it, at the checkpoint's root
@@ -106,7 +106,7 @@ impl SteeringLlama {
                         packed,
                         root.pp("embed_tokens_per_layer"),
                     )?,
-                    projection: candle_nn::linear_no_bias(
+                    projection: neurony::linear_no_bias(
                         hidden,
                         packed,
                         root.pp("per_layer_model_projection"),
@@ -175,6 +175,9 @@ impl SteeringLlama {
             config,
             architecture,
             adapters,
+            // Every pass attends whole and keeps its activations until a
+            // run asks otherwise (`SteeringLlama::set_memory`).
+            memory: Default::default(),
         })
     }
 }
@@ -207,7 +210,7 @@ fn untied_head(
     outer: &VarBuilder<'_>,
     config: &Config,
     architecture: &Architecture,
-) -> candle_core::Result<Linear> {
+) -> tensory::Result<Linear> {
     let names = architecture.names;
     let stored =
         |builder: &VarBuilder<'_>, name: &str| builder.contains_tensor(&format!("{name}.weight"));

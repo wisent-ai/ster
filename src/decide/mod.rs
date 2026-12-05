@@ -21,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Result;
+use wisent_errors::Fallible as Result;
 
 use crate::{
     Runtime,
@@ -43,12 +43,12 @@ pub use answer::{Answer, Explanation, Order, QuestionLogits, Response, Usage};
 pub use calibration::{Calibration, Labelled, Metrics, RAW_TEMPERATURE};
 pub use examples::{Example, ExampleSet};
 pub use pipeline::{
-    Benchmark, BenchmarkOptions, FetchOptions, FetchReport, ImportReport, Latency, Schema,
-    SynthesizeOptions, SynthesizeReport, TypeMetrics, benchmark, check_holdout, check_question,
-    fetch, import_jsonl, split, synthesize,
+    Benchmark, BenchmarkOptions, FetchColumns, FetchOptions, FetchReport, ImportReport, Latency,
+    QuestionRow, Reading, Schema, SteeredReport, SynthesizeOptions, SynthesizeReport, TypeMetrics,
+    benchmark, check_holdout, check_question, fetch, import_jsonl, split, synthesize,
 };
 pub use request::{MAX_OPTIONS, NoulCriteria, Question, ROLE as REQUEST_ROLE, Request};
-pub use rows::{Row, render_rows};
+pub use rows::{Row, Steered, Steering, render_rows};
 
 use rows::question_logits;
 
@@ -63,15 +63,22 @@ pub struct Options {
     pub explain: bool,
 }
 
-/// Answer every question in `request`.
+/// Answer every question in `request`, with `steering` added to the model's
+/// residual stream when given.
 pub fn decide(
     runtime: &Runtime,
     request: &Request,
     options: Options,
     calibration: Option<&str>,
+    steering: Option<&Steering>,
 ) -> Result<Response> {
     request.validate()?;
-    let (logits, usage) = question_logits(runtime, request, options)?;
+    let plan = steering.map(|steering| &steering.plan);
+    let steered = match steering {
+        Some(steering) => steering.vectors.clone(),
+        None => Vec::new(),
+    };
+    let (logits, usage) = question_logits(runtime, request, options, plan)?;
     let explain = options.explain.then(|| {
         request
             .questions
@@ -104,6 +111,7 @@ pub fn decide(
         permutations: options.permutations,
         answers,
         explain,
+        steering: steered,
         usage,
     })
 }
@@ -141,27 +149,25 @@ pub fn calibrate(
     for (index, example) in examples.examples.iter().enumerate() {
         let number = index + 1;
         workflow::progress(format!("reading example {number} of {count}"));
-        labelled.extend(labelled_logits(
-            runtime,
-            example,
-            &example.request.state,
-            options,
-        )?);
+        labelled.extend(labelled_logits(runtime, example, &example.request, options)?);
         if count > 1 {
             for (id, question) in &example.request.questions {
                 let Some(answer) = example.answers.get(id) else {
                     continue;
                 };
-                let other = control_state(examples, index, id);
+                // The control shows another example's state with that
+                // example's own images: the images are part of the state.
+                let other = &control_example(examples, index, id).request;
                 let one = Example {
                     request: Request {
-                        state: other.clone(),
+                        state: other.state.clone(),
                         model: None,
                         questions: BTreeMap::from([(id.clone(), question.clone())]),
+                        images: other.images.clone(),
                     },
                     answers: BTreeMap::from([(id.clone(), answer.clone())]),
                 };
-                shuffled.extend(labelled_logits(runtime, &one, other, options)?);
+                shuffled.extend(labelled_logits(runtime, &one, &one.request, options)?);
             }
         }
     }
@@ -198,19 +204,22 @@ pub fn calibrate(
 }
 
 /// The logits of every labelled question in `example`, judged against
-/// `state` — its own, or another example's for the control.
+/// `shown`'s state and images — its own, or another example's for the
+/// control.
 fn labelled_logits(
     runtime: &Runtime,
     example: &Example,
-    state: &serde_json::Value,
+    shown: &Request,
     options: Options,
 ) -> Result<Vec<Labelled>> {
     let request = Request {
-        state: state.clone(),
+        state: shown.state.clone(),
         model: None,
         questions: example.request.questions.clone(),
+        images: shown.images.clone(),
     };
-    let (logits, _) = question_logits(runtime, &request, options)?;
+    // A temperature is fitted on the model as it is: nothing is steered.
+    let (logits, _) = question_logits(runtime, &request, options, None)?;
     Ok(request
         .questions
         .iter()
@@ -232,7 +241,12 @@ fn labelled_logits(
 /// Chosen this way rather than "the next example" because sets arrive in
 /// label runs — a classification dataset's first hundred rows may all share
 /// one class — and a control paired with a same-label state measures nothing.
-pub fn control_state<'a>(set: &'a ExampleSet, index: usize, id: &str) -> &'a serde_json::Value {
+pub fn control_state<'a>(set: &'a ExampleSet, index: usize, id: &str) -> &'a dane::Value {
+    &control_example(set, index, id).request.state
+}
+
+/// The example whose state, and images, [`control_state`] picks.
+pub fn control_example<'a>(set: &'a ExampleSet, index: usize, id: &str) -> &'a Example {
     let count = set.examples.len();
     let own = set.examples[index].answers.get(id);
     let differing = (1..count)
@@ -243,9 +257,8 @@ pub fn control_state<'a>(set: &'a ExampleSet, index: usize, id: &str) -> &'a ser
                 .get(id)
                 .is_some_and(|answer| Some(answer) != own)
         });
-    let other = match differing {
+    match differing {
         Some(other) => other,
         None => &set.examples[(index + 1) % count],
-    };
-    &other.request.state
+    }
 }
